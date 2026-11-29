@@ -161,6 +161,13 @@ TOOL_TO_PACKAGE: Dict[str, str] = {
     "nslookup":     "dnsutils",
     "msfconsole":   "metasploit-framework",
     "msfvenom":     "metasploit-framework",
+    # Archive tooling: CMS plugin/theme-upload RCE atoms build a malicious
+    # plugin by `zip`-ing a payload directory. `zip` is a separate package from
+    # `unzip` on Debian/Kali — the Dockerfile bakes both in, but keep them in the
+    # runtime safety net so a snippet that reaches for them never hits
+    # "zip: command not found" if run against an older attacker image.
+    "zip":          "zip",
+    "unzip":        "unzip",
 }
 
 # Maps target-side command names to their apt package names (Ubuntu 22.04).

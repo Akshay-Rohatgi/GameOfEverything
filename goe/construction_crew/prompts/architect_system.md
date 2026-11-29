@@ -97,9 +97,13 @@ stay deployed and provide their own pieces.
   config — edit their config and reload/restart that service to apply your vulnerability, but do
   not reinstall them or add a service this system does not declare.
 - **No systemd (see the Target OS init model); `systemctl` is NOT available in Docker.** To reload
-  a service use its own tooling: Samba → `smbcontrol smbd reload-config`; SSH → `kill -HUP $(pgrep sshd)`;
-  Apache → `apachectl graceful` (the `apachectl` binary exists on both families; `apache2ctl` is
-  Debian-only and `httpd` is the RHEL binary — prefer `apachectl`). Never use `systemctl`.
+  a service use its own tooling, and GUARD it so it cannot abort the script under `set -e` when the
+  service is not already running (nothing auto-starts it): Samba →
+  `smbcontrol smbd reload-config 2>/dev/null || { pkill smbd 2>/dev/null; smbd -D; }`; SSH →
+  `pkill -HUP sshd 2>/dev/null || true`; Apache → `apachectl start 2>/dev/null || apachectl graceful`
+  (starts httpd when down, reloads when up; `apachectl` exists on both families — `apache2ctl` is
+  Debian-only and `httpd` is the RHEL binary, so prefer `apachectl`). A bare `apachectl graceful`,
+  `pkill smbd && smbd -D`, or `kill -HUP $(pgrep sshd)` FAILS when the service is not running. Never use `systemctl`.
 - Your `success_indicator` MUST be observable on this entity's own system in isolation (e.g.
   "the key file is anonymously readable from the share"), NOT the end-to-end cross-system
   outcome (NOT "SSH login to the other box succeeds"). The full chain is verified separately.

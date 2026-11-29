@@ -237,6 +237,35 @@ def test_sanitize_systemctl_on_rocky():
     assert "systemctl" not in code
 
 
+def test_sanitize_apachectl_graceful_becomes_start_or_reload():
+    # `apachectl graceful` is a reload that fails when httpd is not already running
+    # (no init started it). It must be rewritten to start-if-down-else-reload so the
+    # web server actually comes up. Regression for Week-10 Prompt-A run #2.
+    for verb in ("graceful", "reload"):
+        out = ROCKY.sanitize_service_control(f"apachectl {verb}")
+        code = out.split("#", 1)[0]
+        assert "apachectl start 2>/dev/null" in code
+        assert f"|| apachectl {verb}" in code
+
+
+def test_sanitize_apachectl_preserves_sudo_flags_and_indent():
+    out = ROCKY.sanitize_service_control("    sudo apachectl -k graceful")
+    code = out.split("#", 1)[0]
+    assert code.startswith("    sudo apachectl -k start 2>/dev/null")
+    assert "|| sudo apachectl -k graceful" in code
+
+
+def test_sanitize_apachectl_leaves_good_and_chained_lines_untouched():
+    # An explicit start, and any line already chaining shell operators, must pass through.
+    for line in (
+        "apachectl start",
+        "apachectl start 2>/dev/null || apache2ctl start",
+        "apachectl graceful && echo done",
+        "httpd -k start",
+    ):
+        assert ROCKY.sanitize_service_control(line) == line
+
+
 # --- distro lint treats a dnf target correctly -------------------------------
 
 def test_lint_flags_apt_as_foreign_on_rocky():

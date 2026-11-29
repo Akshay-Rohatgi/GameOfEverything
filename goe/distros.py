@@ -216,15 +216,28 @@ class DistroProfile:
     }
 
     def sanitize_service_control(self, script: str) -> str:
-        """Rewrite ``systemctl`` lines for a no-systemd container.
+        """Rewrite service-control lines for a no-systemd container.
 
         On our containers systemd is not PID 1, so ``systemctl`` always fails — yet the
         LLM keeps emitting it to (re)start a service the recipe layer already owns. Rather
         than loop on the distro lint, translate deterministically: an action verb becomes a
         best-effort SysV ``service`` call (never fails the deploy); a non-action verb is
-        dropped. Idempotent and a no-op on a systemd profile or a script without systemctl.
+        dropped.
+
+        A second, related footgun: the LLM starts the web server with ``apachectl graceful``
+        (or ``reload``) — a *reload*, which errors out when httpd is not already running,
+        and nothing started it (there is no init in the container). Rewrite a bare
+        ``apachectl graceful``/``reload`` to ``apachectl start 2>/dev/null || apachectl
+        graceful`` so httpd is started when down and reloaded when already up. Lines that
+        chain shell operators (``&&``/``||``/``;``/``|``) are left untouched to avoid
+        corrupting compound commands.
+
+        Idempotent and a no-op on a systemd profile or a script with neither systemctl nor
+        apachectl.
         """
-        if self.has_systemd or not script or "systemctl" not in script:
+        if self.has_systemd or not script:
+            return script
+        if not any(tok in script for tok in ("systemctl", "apachectl", "apache2ctl")):
             return script
 
         out: list[str] = []
@@ -234,6 +247,26 @@ class DistroProfile:
             prefix = ""
             if stripped.startswith("sudo "):
                 prefix, stripped = "sudo ", stripped[5:].lstrip()
+
+            # apachectl graceful/reload → start-if-down-else-reload (no systemd → nothing
+            # started httpd, and `graceful`/`reload` fail outright when it is not running).
+            if stripped.startswith(("apachectl", "apache2ctl")) and not any(
+                op in stripped for op in ("&&", "||", ";", "|")
+            ):
+                toks = stripped.split()
+                ctl = toks[0]
+                flags = [t for t in toks[1:] if t.startswith("-")]
+                verbs = [t for t in toks[1:] if not t.startswith("-")]
+                if len(verbs) == 1 and verbs[0] in ("graceful", "reload"):
+                    flagstr = (" " + " ".join(flags)) if flags else ""
+                    out.append(
+                        f"{indent}{prefix}{ctl}{flagstr} start 2>/dev/null"
+                        f" || {prefix}{ctl}{flagstr} {verbs[0]}"
+                        f"  # start httpd if down, else {verbs[0]} "
+                        f"(no systemd; bare `{verbs[0]}` fails when not running)"
+                    )
+                    continue
+
             if not stripped.startswith("systemctl"):
                 out.append(raw)
                 continue

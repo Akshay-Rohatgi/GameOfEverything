@@ -444,15 +444,20 @@ class ProgressiveEnvironment:
         self._exec_in_target(profile.bootstrap_command())
 
     def _ensure_attacker_image(self) -> None:
-        """Build goe-attacker:latest if not present."""
-        try:
-            self._client.images.get("goe-attacker:latest")
-        except Exception:
-            logger.info("[ProgressiveEnvironment] Building goe-attacker:latest...")
-            from pathlib import Path
+        """Build goe-attacker:latest.
 
-            dockerfile_dir = Path(__file__).parent.parent.parent / "docker" / "attacker"
-            self._client.images.build(path=str(dockerfile_dir), tag="goe-attacker:latest", rm=True)
+        Build unconditionally (not only-if-absent): Docker's layer cache makes this
+        a no-op when the Dockerfile is unchanged, but a build-if-absent guard would
+        silently reuse a stale cached image after the attacker Dockerfile changes
+        (e.g. a newly added tool like `zip`), causing "command not found" failures
+        in the attack procedure. TopologyEnvironment already builds every run for
+        the same reason; keep the two paths consistent.
+        """
+        logger.info("[ProgressiveEnvironment] Building goe-attacker:latest (docker layer cache makes this a no-op if unchanged)...")
+        from pathlib import Path
+
+        dockerfile_dir = Path(__file__).parent.parent.parent / "docker" / "attacker"
+        self._client.images.build(path=str(dockerfile_dir), tag="goe-attacker:latest", rm=True)
 
     def _cleanup_existing(self) -> None:
         """Remove any existing containers/networks with our names from previous runs."""
