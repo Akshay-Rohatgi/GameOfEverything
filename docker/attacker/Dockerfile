@@ -14,6 +14,7 @@ RUN apt-get update && \
         openssh-client \
         nmap \
         hydra \
+        sqlmap \
         curl \
         wget \
         netcat-traditional \
@@ -28,6 +29,7 @@ RUN apt-get update && \
         enum4linux \
         gnupg \
         wget \
+        zip \
         unzip \
         tar \
     && apt-get clean \

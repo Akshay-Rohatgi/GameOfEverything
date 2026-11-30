@@ -102,9 +102,46 @@ class TestSelectProbesUbuntu:
         # Should include sshd_config (openssh in system_deps)
         assert any(p.id == "sshd_config" for p in probes)
 
+        # Should include authorized_keys evidence (openssh in system_deps) so an
+        # SSH pubkey failure is diagnosed from facts, not guesses.
+        assert any(p.id == "ssh_authorized_keys" for p in probes)
+
         # Should NOT include webapp probes
         assert not any(p.id == "webapp_log" for p in probes)
         assert not any(p.id == "app_healthcheck" for p in probes)
+
+    def test_ssh_lateral_includes_authorized_keys_probe(self):
+        # An ssh-lateral/key-authorization entity (the Week-10 Prompt-B case) must
+        # get the authorized_keys probe so the diagnostician sees whether the key
+        # setup is actually correct instead of fabricating "not populated".
+        ctx = ProbeContext(
+            runtime="system",
+            atoms=["ssh_key_lateral"],
+            has_db=False,
+            db_type=None,
+            app_dir="",
+            port=None,
+            source_files=["setup.sh"],
+            failed_step="ssh_to_dbserver",
+            system_deps=[],
+        )
+        probes = select_probes(ctx)
+        assert any(p.id == "ssh_authorized_keys" for p in probes)
+
+    def test_authorized_keys_probe_excluded_for_web_entity(self):
+        ctx = ProbeContext(
+            runtime="flask",
+            atoms=["ssti_jinja2"],
+            has_db=False,
+            db_type=None,
+            app_dir="/opt/webapp",
+            port=5000,
+            source_files=["app.py"],
+            failed_step=None,
+            system_deps=[],
+        )
+        probes = select_probes(ctx)
+        assert not any(p.id == "ssh_authorized_keys" for p in probes)
 
     def test_ubuntu_with_suid_atom(self):
         ctx = ProbeContext(
