@@ -208,6 +208,32 @@ ATOM_SPECIFIC_PROBES = [
         priority=3,
     ),
     Probe(
+        # Direct evidence for pubkey-auth failures. Without this, an SSH
+        # "Permission denied (publickey)" leaves the diagnostician to GUESS the
+        # cause (it has historically asserted "authorized_keys not populated"
+        # when it was in fact populated) — wasting retries rewriting correct
+        # code. Shows, per user: home + .ssh perms (StrictModes rejects a
+        # group/world-writable home or .ssh), and authorized_keys perms + line
+        # count + first bytes (so "empty vs populated" is a fact, not a guess).
+        id="ssh_authorized_keys",
+        label="SSH authorized_keys (per user: home/.ssh perms + authorized_keys content)",
+        command=(
+            "for d in /root /home/*; do [ -d \"$d\" ] || continue; "
+            "u=$(basename \"$d\"); ak=\"$d/.ssh/authorized_keys\"; "
+            "if [ -e \"$d/.ssh\" ] || [ -e \"$ak\" ]; then echo \"== $u ==\"; "
+            "ls -ld \"$d\" \"$d/.ssh\" 2>/dev/null; "
+            "if [ -f \"$ak\" ]; then ls -l \"$ak\"; "
+            "echo \"authorized_keys lines=$(wc -l < \\\"$ak\\\" 2>/dev/null)\"; "
+            "head -c 160 \"$ak\"; echo; else echo '(no authorized_keys file)'; fi; fi; "
+            "done 2>/dev/null || echo '(no ssh dirs found)'"
+        ),
+        relevance=lambda ctx: (
+            _atom_mentions(ctx.atoms, {"ssh", "lateral", "authorized", "weak_service"})
+            or any("ssh" in d for d in ctx.system_deps)
+        ),
+        priority=2,
+    ),
+    Probe(
         id="samba_config",
         label="Samba Configuration",
         command="testparm -s 2>/dev/null | head -30 || echo '(samba not configured)'",

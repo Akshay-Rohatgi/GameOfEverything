@@ -53,6 +53,18 @@ If you claim "the attacker requested X", X must appear verbatim in the procedure
 the procedure's URL/payload already matches the app and the test still fails, the cause is
 NOT the procedure — look to the app (implementation_bug) or deployment (design_flaw) instead.
 
+**Diagnose only from observed evidence - do NOT fabricate a cause.** Do not claim a file, key,
+account, table, or config is missing, empty, or wrong unless a probe in the God-View Evidence
+actually SHOWS it so. If your hypothesis is not covered by any probe's output, say the evidence
+is insufficient to confirm it, and prefer the LEAST invasive diagnosis over inventing a defect -
+rewriting already-correct code just burns retries and escalates a recoverable failure to
+design_flaw. In particular, for SSH "Permission denied (publickey)": read the "SSH
+authorized_keys" evidence. If authorized_keys exists, is non-empty, and the perms are sane (the
+user's home is not group/world-writable, .ssh is 700, authorized_keys is 600), then the
+key-authorization setup is CORRECT - do NOT diagnose it as the cause. A correct key setup that
+still fails to log in points to the environment/harness (e.g. sshd not reloaded, wrong target
+host, a client-side key the test used), not to the deploy script.
+
 ## Output Format
 
 Respond with ONLY valid JSON:

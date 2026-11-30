@@ -301,3 +301,71 @@ useradd alice
 """
         warnings = _diff_summary(script, script)
         assert len(warnings) == 0
+
+
+class TestMaskProtectedRegions:
+    """The grader must not corrupt heredoc bodies / long base64 writes (Week-10 #2)."""
+
+    def test_mask_restore_roundtrip_identity(self):
+        from goe.packaging.grader import (
+            _mask_protected_regions,
+            _restore_protected_regions,
+        )
+
+        script = (
+            "#!/bin/bash\nset -e\nuseradd dbuser\n"
+            "cat > /etc/x.php << 'PHPCFG'\n<?php echo 1; ?>\nPHPCFG\n"
+            "echo '" + "A" * 400 + "' | base64 -d > /root/.ssh/id_rsa\necho done\n"
+        )
+        masked, mapping = _mask_protected_regions(script)
+
+        # Both the heredoc and the long base64 line are masked to atomic tokens.
+        assert len(mapping) == 2
+        assert "PHPCFG" not in masked
+        assert "A" * 400 not in masked
+        assert "__GOE_PROTECTED_0__" in masked
+
+        # Restoring yields the exact original bytes.
+        assert _restore_protected_regions(masked, mapping) == script
+
+    def test_unterminated_heredoc_is_left_untouched(self):
+        from goe.packaging.grader import _mask_protected_regions
+
+        script = "#!/bin/bash\ncat << 'EOF'\nno closing delimiter here\n"
+        masked, mapping = _mask_protected_regions(script)
+        assert mapping == {}
+        assert masked == script
+
+    def test_grader_does_not_corrupt_heredoc_end_to_end(self, monkeypatch):
+        """With masking, the raw heredoc body never reaches the LLM, and an
+        unchanged grade restores byte-identical output (no false revert)."""
+        from goe.packaging.grader import grade_and_fix_script
+
+        original = (
+            "#!/bin/bash\nset -e\nuseradd dbuser\n"
+            "cat > /etc/x.php << 'PHPCFG'\n<?php echo 1; ?>\nPHPCFG\n"
+            "echo done\n"
+        )
+
+        captured = {}
+
+        def mock_call(*args, **kwargs):
+            content = kwargs["messages"][0]["content"]
+            captured["content"] = content
+            # Echo the masked script back unchanged (LLM finds no conflict).
+            block = content.split("## Full Concatenated Script", 1)[1]
+            masked = block.split("```bash\n", 1)[1].rsplit("\n```", 1)[0]
+            return masked
+
+        monkeypatch.setattr("goe.bedrock.call", mock_call)
+
+        fixed, warnings = grade_and_fix_script(original, {"a": original, "b": "echo hi"})
+
+        # In the full script the LLM grades, the heredoc body is a placeholder
+        # token, never the raw body (a short boundary sample may show raw lines).
+        full_block = captured["content"].split("## Full Concatenated Script", 1)[1]
+        assert "__GOE_PROTECTED_0__" in full_block
+        assert "<?php echo 1; ?>" not in full_block
+        # Output is byte-identical to the original — no corruption, no revert.
+        assert fixed.strip() == original.strip()
+        assert not warnings
