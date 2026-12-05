@@ -18,6 +18,9 @@ except ModuleNotFoundError:
 # goe/config.py → goe/ → project root
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+DEFAULT_MODEL = "us.anthropic.claude-sonnet-5-5"
+DEFAULT_HAIKU_MODEL = "us.anthropic.claude-haiku-5-5"
+
 
 class GoEConfig:
     """Singleton configuration loaded from goe.toml."""
@@ -85,14 +88,15 @@ class GoEConfig:
     def default_model(self) -> str:
         return os.getenv(
             "GOE_DEFAULT_MODEL",
-            self._data.get("models", {}).get("default", "us.anthropic.claude-sonnet-4-6-20251001-v1:0"),
+            self._data.get("models", {}).get("default", DEFAULT_MODEL),
         )
 
     # Built-in per-role model defaults. Let a role ship a non-Sonnet default
     # (e.g. the cheap/fast Haiku tier for the small, constrained OS-assignment
     # call) while env vars and [models.v2_overrides] still take precedence.
     _ROLE_DEFAULTS: dict[str, str] = {
-        "os_planner": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "os_planner": DEFAULT_HAIKU_MODEL,
+        "eval_judge": DEFAULT_HAIKU_MODEL,
     }
 
     def model_for(self, role: str) -> str:

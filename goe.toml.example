@@ -24,19 +24,23 @@ attacker_cidr = ""
 
 [models]
 # Default Bedrock model ID. Use the full cross-region inference profile ID:
-#   e.g. "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
-default = "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
+#   e.g. "us.anthropic.claude-sonnet-5-5"
+default = "us.anthropic.claude-sonnet-5-5"
 
 [models.v2_overrides]
 # Per-role model overrides. Keys match role names in goe/config.py.
-# Uncomment to override a specific role; otherwise [models].default is used.
-# planner        = "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
-# os_planner     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"  # per-host OS assignment; defaults to Haiku
-# architect       = "us.anthropic.claude-opus-4-6-v1:0"
-# developer      = "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
-# attacker       = "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
-# diagnostician  = "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
-# chain_attacker = "us.anthropic.claude-sonnet-4-6-20251001-v1:0"
+# Uncomment to override a specific role. OS assignment and evaluation default
+# to Haiku 5.5; all other roles use [models].default.
+# planner          = "us.anthropic.claude-sonnet-5-5"
+# os_planner       = "us.anthropic.claude-haiku-5-5"
+# architect        = "us.anthropic.claude-opus-5-5"
+# developer        = "us.anthropic.claude-sonnet-5-5"
+# developer_review = "us.anthropic.claude-sonnet-5-5"
+# attacker         = "us.anthropic.claude-sonnet-5-5"
+# attacker_review  = "us.anthropic.claude-sonnet-5-5"
+# diagnostician    = "us.anthropic.claude-sonnet-5-5"
+# chain_attacker   = "us.anthropic.claude-sonnet-5-5"
+# eval_judge       = "us.anthropic.claude-haiku-5-5"
 
 [artifacts]
 # Persist workflow artifacts from every run: LLM conversation history (full

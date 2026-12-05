@@ -26,6 +26,12 @@ uv sync --extra dev
 
 Set the AWS and model configuration in `goe.toml`, or provide it through the standard AWS environment variables.
 
+Agent calls default to Claude Sonnet 5.5. OS assignment and evaluation judging
+default to Claude Haiku 5.5. Use `[models.v2_overrides]` or `GOE_MODEL_<ROLE>`
+to select a different model for a role, such as Claude Opus 5.5 for `architect`.
+Claude 5.5 calls omit sampling parameters and allow up to 16,384 output tokens,
+including reasoning; explicit token limits still take precedence.
+
 ## Run v2
 
 ```bash

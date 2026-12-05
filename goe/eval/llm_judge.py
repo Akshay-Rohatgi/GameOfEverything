@@ -64,7 +64,7 @@ def format_graph_for_judge(graph: EntityGraph) -> str:
 def judge_graph_quality(
     graph: EntityGraph,
     request: str,
-    model: str = "anthropic.claude-haiku-4-5-20251001-v1:0",
+    model: str | None = None,
 ) -> dict:
     """Use LLM to evaluate if the graph makes semantic sense for the scenario.
 
@@ -73,6 +73,9 @@ def judge_graph_quality(
         nonsensical_edges (list), overall_quality (str), reasoning (str)
     """
     from goe.bedrock import call
+    from goe.config import GoEConfig
+
+    model = model or GoEConfig.get().model_for("eval_judge")
 
     graph_repr = format_graph_for_judge(graph)
 

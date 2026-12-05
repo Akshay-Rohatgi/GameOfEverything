@@ -55,12 +55,13 @@ def test_metrics_integration_with_bedrock():
     """Test that bedrock.call() emits metrics to active session."""
     from goe.metrics import start_session, end_session
     from goe.bedrock import call
+    from goe.config import GoEConfig
 
     session = start_session()
 
-    # Make a real Bedrock call (use Haiku 4.5, the latest)
+    # Use the configured lightweight model for this real Bedrock smoke test.
     result = call(
-        model_id="anthropic.claude-3-5-haiku-20241022-v1:0",
+        model_id=GoEConfig.get().model_for("eval_judge"),
         system="You are a helpful assistant.",
         messages=[{"role": "user", "content": "Say 'hello' and nothing else."}],
         caller="test_integration",
