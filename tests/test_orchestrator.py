@@ -52,7 +52,7 @@ def _mock_progressive_env_patch():
     return patch("goe.container.progressive.ProgressiveEnvironment", return_value=mock_penv)
 
 
-def test_propagation_and_packaging(output_root):
+def test_propagation_and_packaging(output_root, passthrough_grader):
     graph = _graph()
     seen_incoming: dict[str, dict] = {}
 
@@ -87,7 +87,7 @@ def test_propagation_and_packaging(output_root):
     assert result.chain_test.status == ChainTestStatus.PASSED
 
 
-def test_incomplete_edge_param_fails_run(output_root):
+def test_incomplete_edge_param_fails_run(output_root, passthrough_grader):
     """If the producer omits a declared param (partial info), the run must fail loudly
     rather than silently substituting the structural placeholder downstream."""
     graph = _graph()
@@ -129,7 +129,7 @@ def test_populate_edge_concrete_writes_all_declared_params(output_root):
     assert set(edge.params) == {"user", "host", "cred_type", "secret"}
 
 
-def test_chain_test_failure_gates_success(output_root):
+def test_chain_test_failure_gates_success(output_root, passthrough_grader):
     """A failed chain test must make RunResult.success=False even if all entities built."""
     graph = _graph()
 
@@ -192,7 +192,7 @@ def test_plan_failure_aborts(output_root):
     assert result.output_dir is None
 
 
-def test_mixed_runtime_same_system_uses_progressive_env(output_root):
+def test_mixed_runtime_same_system_uses_progressive_env(output_root, passthrough_grader):
     """Flask + ubuntu entities on the same system should use ProgressiveEnvironment."""
     graph = resolve(EntityGraph.from_yaml(FIXTURES / "valid_flask_suid_chain.yaml"))
     _SHELL_VALS = {"cmdi_to_suid": {"user": "www-data"}}
