@@ -5,6 +5,9 @@ The opt-in workflow supports policy/staff discovery, password derivation, SSH
 authentication, and fresh-container replay on Ubuntu. The broader architecture
 and cron escalation described below remain planned.
 
+See [the next-phase implementation plan](loot_graph_next_phase.md) for delivery
+order, lab behavior, and acceptance checks.
+
 ## Motivation
 
 The current [entity graph](entity_graph_model.md) combines construction
