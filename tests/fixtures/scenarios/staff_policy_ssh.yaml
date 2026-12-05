@@ -1,0 +1,113 @@
+version: 1
+id: staff_policy_ssh
+systems:
+  - id: office
+    os: ubuntu
+    services: []
+    network:
+      hostname: office
+      exposed_ports: [5000, 22]
+      internal_ports: []
+objects:
+  - id: policy_document
+    kind: document
+    scope: {system: office}
+  - id: staff_directory
+    kind: directory
+    scope: {system: office}
+  - id: portal_service
+    kind: service
+    scope: {system: office}
+  - id: callie_account
+    kind: account
+    scope: {system: office, principal: callie}
+  - id: ssh_service
+    kind: service
+    scope: {system: office}
+values:
+  - id: password_rule
+    kind: literal
+    value:
+      format: "{first_name}.{last_name}{suffix}"
+      parameters: {suffix: "!2026"}
+  - id: staff_records
+    kind: literal
+    value:
+      - username: callie
+        attributes: {first_name: Callie, last_name: Rivera}
+      - username: jamie
+        attributes: {first_name: Jamie, last_name: Chen}
+  - id: account_username
+    kind: literal
+    value: callie
+  - id: account_password
+    kind: derived
+    transform: string_format
+    inputs: {rule: password_rule, staff: staff_records, username: account_username}
+components:
+  - id: portal
+    template: staff_portal
+    system: office
+    owns: {policy: policy_document, directory: staff_directory, service: portal_service}
+    consumes: {rule: password_rule, staff: staff_records}
+  - id: account
+    template: account_setup
+    system: office
+    owns: {account: callie_account}
+    consumes: {username: account_username, password: account_password}
+  - id: ssh
+    template: ssh_configuration
+    system: office
+    owns: {service: ssh_service}
+    depends_on: [callie_account]
+loot:
+  - id: password_rule_knowledge
+    kind: knowledge
+    identity: office_password_rule
+    scope: {system: office}
+    format: rule
+  - id: staff_records_artifact
+    kind: artifact
+    identity: office_staff_records
+    scope: {system: office}
+    format: staff
+  - id: password_candidates
+    kind: credential
+    identity: office_password_candidates
+    scope: {system: office}
+    format: credentials
+  - id: callie_ssh_access
+    kind: capability
+    identity: ssh_access
+    scope: {system: office, principal: callie}
+    format: ssh_access
+actions:
+  - id: read_policy
+    implementation: {mechanism: read_policy, system: office, resource: policy_document}
+    rewards: [{loot: password_rule_knowledge, capture: rule}]
+  - id: download_staff
+    implementation: {mechanism: download_staff, system: office, resource: staff_directory}
+    rewards: [{loot: staff_records_artifact, capture: staff}]
+  - id: derive_passwords
+    requires:
+      all:
+        - {loot: password_rule_knowledge}
+        - {loot: staff_records_artifact}
+    implementation:
+      mechanism: format_passwords
+      system: office
+      inputs: {rule: password_rule_knowledge, staff: staff_records_artifact}
+    rewards: [{loot: password_candidates, capture: candidates}]
+  - id: authenticate_callie
+    requires: {loot: password_candidates}
+    implementation:
+      mechanism: ssh_authenticate
+      system: office
+      resource: ssh_service
+      principal: callie
+      inputs: {credentials: password_candidates}
+    rewards: [{loot: callie_ssh_access, capture: access}]
+initial_inventory: []
+objectives:
+  - id: access_as_callie
+    requires: {loot: callie_ssh_access}

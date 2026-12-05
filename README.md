@@ -56,3 +56,23 @@ See [the v2 specification](docs/architecture/v2_spec.md), [entity graph model](d
 
 See [AWS deployment](docs/aws_deployment.md) before creating cloud resources. It covers
 network exposure, credentials, local state, failure recovery, teardown, and costs.
+
+## Opt-in loot scenarios
+
+The deterministic scenario workflow uses a versioned YAML definition and makes no
+Bedrock calls. Its first fixture collects a password policy and staff directory,
+formats password candidates from those clues, and authenticates over SSH as `callie`.
+
+```bash
+goe scenario validate tests/fixtures/scenarios/staff_policy_ssh.yaml
+goe scenario run tests/fixtures/scenarios/staff_policy_ssh.yaml --output output/staff-scenario
+goe scenario test output/staff-scenario
+```
+
+Validation derives construction and progression graphs without Docker. Run and
+test use fresh Docker containers and accumulating actor inventory, then clean up
+the topology. The output directory includes the definition, recorded construction
+inputs, component artifacts and scripts, Mermaid graphs, action procedures, and
+an execution report with objective evidence. Replay uses recorded values and
+starts with fresh actor state. Existing `goe run`, `goe test`, and AWS packages
+keep their existing workflows; scenario packages use `goe scenario test`.

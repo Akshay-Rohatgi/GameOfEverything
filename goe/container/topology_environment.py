@@ -16,10 +16,17 @@ from __future__ import annotations
 import base64
 import logging
 import time
-from typing import TYPE_CHECKING
+from typing import Protocol
 
-if TYPE_CHECKING:
-    from goe.graph.models import EntityGraph
+from goe.models.system import System
+
+
+class SystemTopology(Protocol):
+    """The topology contract shared by EntityGraph and opt-in ScenarioSpec."""
+
+    systems: list[System]
+
+    def system_by_id(self, system_id: str) -> System | None: ...
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +49,7 @@ class TopologyEnvironment:
             result = run(chain_procedure, env, ctx)
     """
 
-    def __init__(self, graph: "EntityGraph", scope: str = "", expose_ports: bool | dict[int, int] = False) -> None:
+    def __init__(self, graph: SystemTopology, scope: str = "", expose_ports: bool | dict[int, int] = False) -> None:
         self._graph = graph
         self._scope = scope or "chain"
         self._expose_ports = expose_ports
@@ -238,7 +245,8 @@ class TopologyEnvironment:
     # Deployment
     # ------------------------------------------------------------------
 
-    def deploy_system(self, system_id: str, deploy_script: str) -> tuple[int, str, str]:
+    def deploy_system(self, system_id: str, deploy_script: str, *,
+                      restart_services: bool = True) -> tuple[int, str, str]:
         """Run deploy_script inside the named system's container.
 
         The script is transferred via base64 to handle arbitrary content.
@@ -270,7 +278,8 @@ class TopologyEnvironment:
         else:
             logger.info(f"TopologyEnvironment: deploy for {system_id} OK")
             # Restart services so they pick up user/config changes (SSH, Samba, etc.)
-            self._restart_services(container, system_id)
+            if restart_services:
+                self._restart_services(container, system_id)
         return ec, stdout, stderr
 
     # ------------------------------------------------------------------

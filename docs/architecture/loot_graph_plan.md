@@ -1,6 +1,9 @@
 # Loot-based scenario model: architecture plan
 
-Status: proposal; no runtime changes implemented.
+Status: first deterministic slice implemented and tested in `goe/scenario/`.
+The opt-in workflow supports policy/staff discovery, password derivation, SSH
+authentication, and fresh-container replay on Ubuntu. The broader architecture
+and cron escalation described below remain planned.
 
 ## Motivation
 
