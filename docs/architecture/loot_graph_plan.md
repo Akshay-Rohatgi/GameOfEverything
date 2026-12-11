@@ -3,8 +3,8 @@
 Status: the deterministic slice is implemented and tested in `goe/scenario/`.
 The opt-in workflow supports policy/staff discovery, password derivation, an
 independently deployed alternative credential route, SSH authentication with
-retry on new inputs, and fresh-container replay on Ubuntu. Cron escalation is
-implemented in the working tree but not yet committed; the broader
+retry on new inputs, and fresh-container replay on Ubuntu. Writable-cron
+escalation to root is implemented (`8ddf721`) and Docker-verified; the broader
 architecture below otherwise remains planned.
 
 See [the next-phase implementation plan](loot_graph_next_phase.md) for delivery
