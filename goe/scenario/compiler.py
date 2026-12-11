@@ -18,12 +18,15 @@ COMPONENTS = {
                     {"rule", "staff"}),
     "account_setup": ({"account": "account"}, {"username", "password"}),
     "ssh_configuration": ({"service": "service"}, set()),
+    "credential_document": ({"document": "document", "service": "service"},
+                            {"username", "password"}),
 }
 MECHANISMS = {
     "read_policy": ({}, "rule", "rule"),
     "download_staff": ({}, "staff", "staff"),
     "format_passwords": ({"rule": "rule", "staff": "staff"}, "candidates", "credentials"),
     "ssh_authenticate": ({"credentials": "credentials"}, "access", "ssh_access"),
+    "read_credential_document": ({}, "credentials", "credentials"),
 }
 
 
@@ -155,6 +158,14 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
                 raise ValueError("SSH port 22 must be declared on its system")
             if not any(objects.get(r) and objects[r].kind == "account" for r in component.depends_on):
                 raise ValueError("SSH configuration requires an account resource dependency")
+        if component.template == "credential_document":
+            if component.port not in system.network.exposed_ports + system.network.internal_ports:
+                raise ValueError("credential document port must be declared on its system")
+            if not any(c.template == "account_setup" and c.system == component.system
+                       and c.consumes["username"] == component.consumes["username"]
+                       and c.consumes["password"] == component.consumes["password"]
+                       for c in spec.components):
+                raise ValueError("credential document must reuse the account's username and password values")
         if component.template == "account_setup":
             username = values[component.consumes["username"]]
             principal = objects[component.owns["account"]].scope.principal
@@ -181,7 +192,7 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
     component_order = ordered_dependencies(resource_deps, "construction")
     # This slice permits one portal and SSH service per system.
     for system_id in systems:
-        for template in ("staff_portal", "ssh_configuration"):
+        for template in ("staff_portal", "ssh_configuration", "credential_document"):
             if sum(c.system == system_id and c.template == template for c in spec.components) > 1:
                 raise ValueError(f"duplicate {template} on {system_id}")
 
@@ -225,12 +236,14 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             other_keys = set(canonical) - {item.key}
             if satisfied(action.requires, loot, other_keys):
                 raise ValueError(f"action requirement does not guarantee input: {ref}")
-        if binding.mechanism in ("read_policy", "download_staff", "ssh_authenticate"):
+        if binding.mechanism in ("read_policy", "download_staff", "ssh_authenticate",
+                                 "read_credential_document"):
             obj = _known(objects, binding.resource, "action resource")
             owner = components[owners[obj.id]]
             expected = {"read_policy": ("staff_portal", "policy"),
                         "download_staff": ("staff_portal", "directory"),
-                        "ssh_authenticate": ("ssh_configuration", "service")}[binding.mechanism]
+                        "ssh_authenticate": ("ssh_configuration", "service"),
+                        "read_credential_document": ("credential_document", "document")}[binding.mechanism]
             if (obj.scope.system != binding.system or owner.template != expected[0]
                     or owner.owns[expected[1]] != obj.id):
                 raise ValueError(f"action resource scope/template mismatch: {action.id}")
@@ -365,6 +378,9 @@ def actor_program(spec: ScenarioSpec) -> ActorProgram:
             host = systems[component.system].network.hostname
             for role, path in (("policy", "/policy"), ("directory", "/directory")):
                 endpoints[component.owns[role]] = f"http://{host}:{component.port}{path}"
+        elif component.template == "credential_document":
+            host = systems[component.system].network.hostname
+            endpoints[component.owns["document"]] = f"http://{host}:{component.port}/credentials"
     return ActorProgram(
         systems=[ActorSystem(id=s.id, host=s.network.hostname,
                              ports=s.network.exposed_ports + s.network.internal_ports)

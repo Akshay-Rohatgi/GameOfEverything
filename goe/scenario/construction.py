@@ -95,6 +95,20 @@ def build_components(spec: ScenarioSpec, plan: BuildPlan) -> list[ComponentArtif
                                      port=component.port, app_dir=f"/opt/goe-scenario/{component.id}")
             script = runtimes().deploy("flask", artifact)
             readiness = f"curl --max-time 5 -fsS http://localhost:{component.port}/health"
+        elif component.template == "credential_document":
+            credential = Credential(username=inputs["username"], password=inputs["password"])
+            source = (
+                "import json\nfrom flask import Flask, jsonify\n"
+                f"CREDENTIAL = json.loads({json.dumps(json.dumps(credential.model_dump()))})\n"
+                "app = Flask(__name__)\n"
+                "@app.get('/health')\ndef health():\n    return jsonify(ready=True)\n"
+                "@app.get('/credentials')\ndef credentials():\n    return jsonify([CREDENTIAL])\n"
+                f"app.run(host='0.0.0.0', port={component.port}, debug=False)\n"
+            )
+            artifact = BuildArtifact(source_files={"app.py": source}, primary_source="app.py",
+                                     port=component.port, app_dir=f"/opt/goe-scenario/{component.id}")
+            script = runtimes().deploy("flask", artifact)
+            readiness = f"curl --max-time 5 -fsS http://localhost:{component.port}/health"
         elif component.template == "account_setup":
             credential = Credential(username=inputs["username"], password=inputs["password"])
             principal = objects[component.owns["account"]].scope.principal

@@ -26,8 +26,8 @@ still needs to be demonstrated.
 
 | Step | Deliverable | Acceptance gate |
 |---|---|---|
-| 1 | Repair the existing fast-test boundaries. | The full fast suite passes without AWS credentials or real model calls. |
-| 2 | Add an independently deployed credential source and input-aware retries. | Either discovery route can lead to SSH; late-arriving valid credentials recover from an earlier failed authentication. |
+| 1 | Repair the existing fast-test boundaries. | Done (`83d2801`): the full fast suite passes without AWS credentials or real model calls. |
+| 2 | Add an independently deployed credential source and input-aware retries. | Done: either discovery route can lead to SSH; late-arriving valid credentials recover from an earlier failed authentication. |
 | 3 | Add a real writable-cron component and escalation action. | An attacker operating as `callie` causes the lab's root cron job to execute and produces verified root evidence. |
 | 4 | Complete packaging, replay, and failure acceptance tests. | Both routes reach root in fresh runs and replay; missing permissions, stopped services, and stale evidence cannot satisfy the objective. |
 
@@ -80,10 +80,14 @@ an earlier bad candidate, with action ordering chosen to exercise that case.
 Verify that neither builder values nor installed passwords enter actor state
 before successful acquisition.
 
-Proposed commits:
-
-- `feat(scenario): retain credential provenance and retry on new inputs`
-- `feat(scenario): add a deployed alternative credential source`
+Delivered as `feat(scenario): add a deployed alternative credential route`:
+a `credential_document` component/mechanism, merge-and-retry semantics in the
+executor (`_merge_credentials`, input-signature-gated reattempts in
+`execute_progression`), distinct `executed-procedures/` attempt filenames, the
+`staff_policy_or_credential.yaml` fixture, fast tests for both routes alone,
+together, unavailable, missing-clue recovery, and late-credential recovery
+from a failed login, plus a Docker test exercising the alternative route with
+real HTTP and SSH.
 
 ## 3. Complete SSH-to-root escalation
 

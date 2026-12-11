@@ -221,6 +221,12 @@ class ActorState(StrictModel):
     inventory: list[AcquiredLoot] = Field(default_factory=list)
     acquisitions: list[Acquisition] = Field(default_factory=list)
     attempted_actions: list[str] = Field(default_factory=list)
+    succeeded_actions: list[str] = Field(default_factory=list)
+    # Signatures of the bound inputs an action was tried with. An action whose
+    # bound inputs never change after a failure is tried at most once; new
+    # acquired values (e.g. merged credentials) produce a new signature and
+    # unlock another attempt.
+    attempted_signatures: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class ActorContext(StrictModel):

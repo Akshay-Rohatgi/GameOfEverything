@@ -26,11 +26,17 @@ from goe.scenario.models import ActorState, ScenarioSpec
 from goe.scenario.package import export_package, load_package, run_scenario, test_scenario as replay_scenario
 
 FIXTURE = Path(__file__).parent / "fixtures/scenarios/staff_policy_ssh.yaml"
+OR_FIXTURE = Path(__file__).parent / "fixtures/scenarios/staff_policy_or_credential.yaml"
 
 
 @pytest.fixture
 def data():
     return yaml.safe_load(FIXTURE.read_text())
+
+
+@pytest.fixture
+def or_data():
+    return yaml.safe_load(OR_FIXTURE.read_text())
 
 
 def spec(data):
@@ -55,6 +61,7 @@ class SimulatedEnvironment:
         self.cleaned = False
         self.rule = None
         self.staff = None
+        self.credential = None
         self.password = None
         self.deployed = []
         self.commands = []
@@ -86,12 +93,14 @@ class SimulatedEnvironment:
                 for statement in module.body:
                     if isinstance(statement, ast.Assign):
                         name = statement.targets[0].id
-                        if name in ("RULE", "STAFF"):
+                        if name in ("RULE", "STAFF", "CREDENTIAL"):
                             value = json.loads(ast.literal_eval(statement.value.args[0]))
                             if name == "RULE":
                                 self.rule = value
-                            else:
+                            elif name == "STAFF":
                                 self.staff = value
+                            else:
+                                self.credential = value
             elif "chpasswd" in source:
                 password_line = next(line for line in source.splitlines() if "chpasswd" in line)
                 self.password = shlex.split(password_line)[2].split(":", 1)[1]
@@ -106,7 +115,8 @@ class SimulatedEnvironment:
             path = urlparse(words[-1]).path
             if path == self.missing_clue:
                 return 0, "HTTP/1.1 404 Not Found\r\n\r\nmissing", ""
-            value = self.rule if path == "/policy" else self.staff
+            value = {"/policy": self.rule, "/directory": self.staff,
+                     "/credentials": [self.credential] if self.credential else None}[path]
             return 0, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + json.dumps(value), ""
         password = words[words.index("sshpass") + 2]
         if password != self.password or self.wrong_password:
@@ -430,3 +440,99 @@ def test_cli_validate_never_sets_up_docker_or_calls_models(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "Scenario valid" in output
     assert output.count("flowchart TD") == 2
+
+
+# -- Alternative deployed credential route (credential_document) --
+
+def test_credential_document_component_compiles_with_equivalent_route(or_data):
+    result = compile_scenario(spec(or_data))
+    assert "fetch_leaked_credentials" in result.progression_mermaid
+    assert "callie_ssh_access" in result.reachable_loot
+
+
+def test_credential_document_must_reuse_the_account_username_and_password(or_data):
+    leaked = next(c for c in or_data["components"] if c["template"] == "credential_document")
+    leaked["consumes"]["password"] = "account_username"
+    with pytest.raises(ValueError, match="reuse the account's username and password"):
+        compile_scenario(spec(or_data))
+
+
+def test_credential_document_port_must_be_declared_on_its_system(or_data):
+    leaked = next(c for c in or_data["components"] if c["template"] == "credential_document")
+    leaked["port"] = 9999
+    with pytest.raises(ValueError, match="credential document port must be declared"):
+        compile_scenario(spec(or_data))
+
+
+def test_both_credential_routes_unavailable_is_unreachable(or_data):
+    or_data["actions"] = [a for a in or_data["actions"]
+                          if a["id"] not in ("derive_passwords", "fetch_leaked_credentials")]
+    with pytest.raises(ValueError, match="unreachable"):
+        compile_scenario(spec(or_data))
+
+
+def test_alternative_document_alone_satisfies_objective(or_data):
+    or_data["actions"] = [a for a in or_data["actions"]
+                          if a["id"] in ("fetch_leaked_credentials", "authenticate_callie")]
+    program, env = deployed_program(or_data)
+    report = execute_progression(program, env)
+    assert report.success
+    assert [a.action for a in report.actions] == ["fetch_leaked_credentials", "authenticate_callie"]
+
+
+def test_either_credential_route_satisfies_objective_when_both_are_deployed(or_data):
+    program, env = deployed_program(or_data)
+    report = execute_progression(program, env)
+    assert report.success
+    assert report.objectives[0].evidence[0].action == "authenticate_callie"
+
+
+def test_missing_discovery_clue_recovers_via_the_alternative_document(or_data):
+    program, env = deployed_program(or_data, missing_clue="/policy")
+    report = execute_progression(program, env)
+    assert report.success
+    assert any(a.action == "fetch_leaked_credentials" and a.passed for a in report.actions)
+    assert all(a.action != "derive_passwords" for a in report.actions)
+
+
+def test_late_alternative_credentials_recover_a_failed_authentication(or_data):
+    """A corrupted policy rule yields a bad candidate that fails authentication
+    first; the unrelated document route still has the real password and lets
+    the actor retry and succeed, without ever retrying the fixed-input clue."""
+    # Force the alternative document to be attempted after authentication has
+    # already failed once, rather than racing ahead of the intended route.
+    fetch = next(a for a in or_data["actions"] if a["id"] == "fetch_leaked_credentials")
+    fetch["id"] = "zz_fetch_leaked_credentials"
+    program, env = deployed_program(or_data)
+    from goe.executor.runner import run
+
+    def corrupt_rule_then_run(procedure, environment, context):
+        result = run(procedure, environment, context)
+        for step in result.steps:
+            if "rule" in step.outputs:
+                value = json.loads(step.outputs["rule"])
+                value["parameters"]["suffix"] = "definitely_wrong"
+                step.outputs["rule"] = json.dumps(value)
+        return result
+
+    report = execute_progression(program, env, corrupt_rule_then_run)
+    assert report.success
+    assert report.state.attempted_actions.count("authenticate_callie") == 2
+    assert report.state.attempted_actions.count("read_policy") == 1
+    ssh_outcomes = [a for a in report.actions if a.action == "authenticate_callie"]
+    assert [a.passed for a in ssh_outcomes] == [False, True]
+    assert any(a.action == "zz_fetch_leaked_credentials" and a.passed for a in report.actions)
+    final = next(e for e in report.state.inventory if e.loot == "password_candidates")
+    assert len(final.value) >= 2
+
+
+def test_export_and_replay_the_alternative_route_package(tmp_path, or_data):
+    path = tmp_path / "input.yaml"
+    path.write_text(yaml.safe_dump(or_data))
+    output = tmp_path / "package"
+    report = run_scenario(path, output, env_factory=SimulatedEnvironment)
+    assert report.success
+    assert (output / "components/leaked_credentials/deploy.sh").exists()
+    assert (output / "actions/fetch_leaked_credentials.yaml").exists()
+    replay = replay_scenario(output, env_factory=SimulatedEnvironment)
+    assert replay.success

@@ -45,8 +45,12 @@ def _captures(result) -> dict:
     return outputs
 
 
+_HTTP_CAPTURES = {"read_policy": "rule", "download_staff": "staff",
+                  "read_credential_document": "credentials"}
+
+
 def _http_procedure(action: ActionSpec, context: ActorContext) -> Procedure:
-    capture = "rule" if action.implementation.mechanism == "read_policy" else "staff"
+    capture = _HTTP_CAPTURES[action.implementation.mechanism]
     url = context.endpoints[action.implementation.resource]
     return Procedure.model_validate({"procedure": [{
         "step_id": "fetch",
@@ -59,7 +63,7 @@ def _http_procedure(action: ActionSpec, context: ActorContext) -> Procedure:
 def procedure_template(action: ActionSpec, program: ActorProgram) -> Procedure | None:
     """Reviewable package procedure; runtime SSH candidates come from actor loot."""
     binding = action.implementation
-    if binding.mechanism in ("read_policy", "download_staff"):
+    if binding.mechanism in ("read_policy", "download_staff", "read_credential_document"):
         return _http_procedure(action, action_context(program, ActorState()))
     if binding.mechanism == "ssh_authenticate":
         return _ssh_procedure(action, program, "${acquired_password}")
@@ -97,7 +101,7 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
         proc_ctx = {"systems": {s.id: {"host": s.host, "port": str(s.ports[0]) if s.ports else ""}
                                 for s in context.systems},
                     "attacker_host": "attacker", "target_host": "", "target_port": ""}
-        if binding.mechanism in ("read_policy", "download_staff"):
+        if binding.mechanism in ("read_policy", "download_staff", "read_credential_document"):
             procedure = _http_procedure(action, context)
             captures = _captures(procedure_runner(procedure, env, proc_ctx))
             outputs = {key: json.loads(value) for key, value in captures.items()}
@@ -173,6 +177,34 @@ def objective_outcomes(program: ActorProgram, state: ActorState) -> list[Objecti
     return outcomes
 
 
+def _input_signature(program: ActorProgram, context: ActorContext, action: ActionSpec) -> str | None:
+    """None when an action has no dynamic inputs: such an action is tried at most once."""
+    inputs = action.implementation.inputs
+    if not inputs:
+        return None
+    try:
+        values = {role: _input(program, context, ref) for role, ref in inputs.items()}
+    except ValueError:
+        return None
+    return json.dumps(values, sort_keys=True)
+
+
+def _merge_credentials(previous, new) -> list:
+    """Union distinct (username, password) candidates across producers. A
+    later producer's candidate for a username already tried with a different,
+    incorrect password is kept rather than dropped: ssh_authenticate tries
+    every candidate for the scoped principal and only verified access is ever
+    rewarded, so an extra incorrect pair cannot grant anything by itself."""
+    merged = list(previous)
+    seen = {(candidate["username"], candidate["password"]) for candidate in merged}
+    for candidate in new:
+        key = (candidate["username"], candidate["password"])
+        if key not in seen:
+            merged.append(candidate)
+            seen.add(key)
+    return merged
+
+
 def execute_progression(program: ActorProgram, env, procedure_runner: Callable | None = None) -> ExecutionReport:
     """Fresh state each time; stable enabled-action order; failed branches may be bypassed."""
     if not isinstance(program, ActorProgram):
@@ -188,25 +220,43 @@ def execute_progression(program: ActorProgram, env, procedure_runner: Callable |
         if all(o.met for o in objectives if o.required):
             break
         keys = {loot[e.loot].key for e in state.inventory}
-        enabled = sorted((a for a in program.actions if a.id not in state.attempted_actions
-                          and satisfied(a.requires, loot, keys)), key=lambda a: a.id)
-        if not enabled:
+        context = action_context(program, state)
+        candidates = []
+        for action in program.actions:
+            if action.id in state.succeeded_actions or not satisfied(action.requires, loot, keys):
+                continue
+            signature = _input_signature(program, context, action)
+            tried = state.attempted_signatures.get(action.id, [])
+            if signature is None:
+                if action.id in state.attempted_actions:
+                    continue
+            elif signature in tried:
+                continue
+            candidates.append((action, signature))
+        if not candidates:
             break
-        action = enabled[0]
+        candidates.sort(key=lambda pair: pair[0].id)
+        action, signature = candidates[0]
         state.attempted_actions.append(action.id)
+        if signature is not None:
+            state.attempted_signatures.setdefault(action.id, []).append(signature)
         outcome = execute_action(action, program, action_context(program, state),
                                  env, procedure_runner)
         outcomes.append(outcome)
         if outcome.passed:
+            state.succeeded_actions.append(action.id)
             evidence = Acquisition(action=action.id, outputs=outcome.outputs,
                                    procedure=outcome.procedure)
             state.acquisitions.append(evidence)
             for reward in action.rewards:
-                key = loot[reward.loot].key
+                item = loot[reward.loot]
+                key = item.key
                 # Keep evidence from the first successful producer, replacing
                 # an equivalent initial entry that has no acquisition evidence.
                 previous = next((e for e in state.inventory if loot[e.loot].key == key), None)
                 if previous is not None and previous.evidence is not None:
+                    if item.format == "credentials":
+                        previous.value = _merge_credentials(previous.value, outcome.outputs[reward.capture])
                     continue
                 if previous is not None:
                     state.inventory.remove(previous)

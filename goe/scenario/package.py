@@ -96,10 +96,17 @@ def _write_report(output: Path, report: ExecutionReport) -> None:
     _json(output / "execution-report.json", report.model_dump(mode="json"))
     directory = output / "executed-procedures"
     directory.mkdir(exist_ok=True)
+    attempt = {}
     for action in report.actions:
-        if action.procedure is not None:
-            (directory / f"{action.action}.yaml").write_text(
-                yaml.safe_dump(action.procedure.model_dump(mode="json"), sort_keys=False))
+        if action.procedure is None:
+            continue
+        attempt[action.action] = attempt.get(action.action, 0) + 1
+        # A retried action (e.g. authentication recovering from a failed
+        # attempt) must not overwrite its earlier attempt's evidence.
+        name = (action.action if attempt[action.action] == 1
+                else f"{action.action}-attempt{attempt[action.action]}")
+        (directory / f"{name}.yaml").write_text(
+            yaml.safe_dump(action.procedure.model_dump(mode="json"), sort_keys=False))
 
 
 def deploy_and_execute(spec: ScenarioSpec, components: list[ComponentArtifact], output: Path,

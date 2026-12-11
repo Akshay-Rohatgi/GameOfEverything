@@ -18,6 +18,7 @@ from goe.scenario.package import (
 
 pytestmark = pytest.mark.docker
 FIXTURE = Path(__file__).parent / "fixtures/scenarios/staff_policy_ssh.yaml"
+OR_FIXTURE = Path(__file__).parent / "fixtures/scenarios/staff_policy_or_credential.yaml"
 
 
 @pytest.fixture
@@ -118,6 +119,27 @@ def test_incorrect_password_does_not_earn_ssh_capability(docker_client, tmp_path
         assert not any(e.loot == "callie_ssh_access" for e in report.state.inventory)
     finally:
         env.teardown()
+    assert_cleaned(docker_client, environments)
+
+
+def test_alternative_credential_document_alone_reaches_ssh_for_real(docker_client, tmp_path):
+    import yaml
+
+    from goe.scenario.models import ScenarioSpec
+
+    data = yaml.safe_load(OR_FIXTURE.read_text())
+    # Keep the credential_document component deployed, but drop the
+    # policy/staff discovery route so only the leaked document is exercised.
+    data["actions"] = [a for a in data["actions"]
+                       if a["id"] in ("fetch_leaked_credentials", "authenticate_callie")]
+    scenario = ScenarioSpec.model_validate(data)
+    output, components = export_package(scenario, tmp_path / "scenario")
+    environments = []
+    report = deploy_and_execute(scenario, components, output,
+                                env_factory=tracking_factory(environments))
+    assert report.success, report.model_dump_json(indent=2)
+    assert [a.action for a in report.actions] == ["fetch_leaked_credentials", "authenticate_callie"]
+    assert report.objectives[0].evidence[0].outputs["access"]["principal"] == "callie"
     assert_cleaned(docker_client, environments)
 
 
