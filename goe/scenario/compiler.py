@@ -7,8 +7,9 @@ from pathlib import Path
 import yaml
 
 from goe.scenario.models import (
-    ActorProgram, ActorSystem, BuildPlan, CompiledScenario, ConstructionTask,
-    DerivedValue, LiteralValue, Requirement, ScenarioSpec,
+    CRON_SCRIPT_PATH, ROOT_PROOF_DIRECTORY, ROOT_PROOF_PATH, ActorProgram, ActorSystem,
+    BuildPlan, CompiledScenario, ConstructionTask, DerivedValue, LiteralValue, Requirement,
+    ScenarioSpec,
 )
 from goe.scenario.transforms import DERIVATIONS, PasswordRule, parse_staff, validate_loot_value
 
@@ -20,6 +21,10 @@ COMPONENTS = {
     "ssh_configuration": ({"service": "service"}, set()),
     "credential_document": ({"document": "document", "service": "service"},
                             {"username", "password"}),
+    # No consumed values: the misconfiguration is the account dependency plus
+    # fixed public paths, so construction secrets never enter this component.
+    "writable_cron": ({"script": "file", "job": "job", "proof_directory": "directory",
+                       "service": "service"}, set()),
 }
 MECHANISMS = {
     "read_policy": ({}, "rule", "rule"),
@@ -27,6 +32,8 @@ MECHANISMS = {
     "format_passwords": ({"rule": "rule", "staff": "staff"}, "candidates", "credentials"),
     "ssh_authenticate": ({"credentials": "credentials"}, "access", "ssh_access"),
     "read_credential_document": ({}, "credentials", "credentials"),
+    "cron_escalate": ({"access": "ssh_access", "credentials": "credentials"},
+                      "root", "root_execution"),
 }
 
 
@@ -158,6 +165,11 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
                 raise ValueError("SSH port 22 must be declared on its system")
             if not any(objects.get(r) and objects[r].kind == "account" for r in component.depends_on):
                 raise ValueError("SSH configuration requires an account resource dependency")
+        if component.template == "writable_cron":
+            accounts = [objects[r] for r in component.depends_on
+                        if r in objects and objects[r].kind == "account"]
+            if len(component.depends_on) != 1 or len(accounts) != 1:
+                raise ValueError("writable cron requires exactly one account resource dependency")
         if component.template == "credential_document":
             if component.port not in system.network.exposed_ports + system.network.internal_ports:
                 raise ValueError("credential document port must be declared on its system")
@@ -192,7 +204,7 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
     component_order = ordered_dependencies(resource_deps, "construction")
     # This slice permits one portal and SSH service per system.
     for system_id in systems:
-        for template in ("staff_portal", "ssh_configuration", "credential_document"):
+        for template in ("staff_portal", "ssh_configuration", "credential_document", "writable_cron"):
             if sum(c.system == system_id and c.template == template for c in spec.components) > 1:
                 raise ValueError(f"duplicate {template} on {system_id}")
 
@@ -200,14 +212,16 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
     for item in spec.loot:
         if item.scope.system is not None:
             _known(systems, item.scope.system, "loot system")
-        kind = {"rule": "knowledge", "staff": "artifact",
-                "credentials": "credential", "ssh_access": "capability"}.get(item.format)
+        kind = {"rule": "knowledge", "staff": "artifact", "credentials": "credential",
+                "ssh_access": "capability", "root_execution": "capability"}.get(item.format)
         if kind and item.kind != kind:
             raise ValueError(f"loot kind/format mismatch: {item.id}")
-        if item.format in {"credentials", "ssh_access"} and item.scope.system is None:
+        if item.format in {"credentials", "ssh_access", "root_execution"} and item.scope.system is None:
             raise ValueError(f"loot requires system scope: {item.id}")
         if item.format == "ssh_access" and item.scope.principal is None:
             raise ValueError("SSH access requires principal scope")
+        if item.format == "root_execution" and item.scope.principal != "root":
+            raise ValueError("root execution requires root principal scope")
         if item.key in canonical and canonical[item.key].format != item.format:
             raise ValueError("equivalent loot must have the same output format")
         canonical[item.key] = item
@@ -237,13 +251,14 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             if satisfied(action.requires, loot, other_keys):
                 raise ValueError(f"action requirement does not guarantee input: {ref}")
         if binding.mechanism in ("read_policy", "download_staff", "ssh_authenticate",
-                                 "read_credential_document"):
+                                 "read_credential_document", "cron_escalate"):
             obj = _known(objects, binding.resource, "action resource")
             owner = components[owners[obj.id]]
             expected = {"read_policy": ("staff_portal", "policy"),
                         "download_staff": ("staff_portal", "directory"),
                         "ssh_authenticate": ("ssh_configuration", "service"),
-                        "read_credential_document": ("credential_document", "document")}[binding.mechanism]
+                        "read_credential_document": ("credential_document", "document"),
+                        "cron_escalate": ("writable_cron", "script")}[binding.mechanism]
             if (obj.scope.system != binding.system or owner.template != expected[0]
                     or owner.owns[expected[1]] != obj.id):
                 raise ValueError(f"action resource scope/template mismatch: {action.id}")
@@ -262,6 +277,20 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             creds = loot[binding.inputs["credentials"]]
             if creds.scope.principal not in (None, binding.principal):
                 raise ValueError("SSH credential principal scope mismatch")
+        elif binding.mechanism == "cron_escalate":
+            # The script is writable by exactly the account the cron component
+            # depends on, and the actor must reconnect as that principal with
+            # the scoped SSH capability it already verified.
+            account = objects[owner.depends_on[0]]
+            if binding.principal != account.scope.principal:
+                raise ValueError("cron escalation principal must be the cron component's account")
+            if loot[binding.inputs["access"]].scope.principal != binding.principal:
+                raise ValueError("cron escalation SSH access principal scope mismatch")
+            if loot[binding.inputs["credentials"]].scope.principal not in (None, binding.principal):
+                raise ValueError("cron escalation credential principal scope mismatch")
+            if not any(c.template == "ssh_configuration" and c.system == binding.system
+                       and account.id in c.depends_on for c in spec.components):
+                raise ValueError("cron escalation requires an SSH service for its account")
         elif binding.principal is not None:
             raise ValueError("principal binding is supported only for SSH")
         reward_keys = set()
@@ -273,6 +302,8 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
                 raise ValueError(f"reward scope mismatch: {reward.loot}")
             if output_format == "ssh_access" and item.scope.principal != binding.principal:
                 raise ValueError("SSH reward principal scope mismatch")
+            if output_format == "root_execution" and item.scope.principal != "root":
+                raise ValueError("root reward principal scope mismatch")
             if item.key in reward_keys:
                 raise ValueError("duplicate equivalent rewards")
             reward_keys.add(item.key)
@@ -373,6 +404,7 @@ def actor_program(spec: ScenarioSpec) -> ActorProgram:
     """Project only public topology and progression definitions across the boundary."""
     systems = {s.id: s for s in spec.systems}
     endpoints = {}
+    public_resources = {}
     for component in spec.components:
         if component.template == "staff_portal":
             host = systems[component.system].network.hostname
@@ -381,10 +413,16 @@ def actor_program(spec: ScenarioSpec) -> ActorProgram:
         elif component.template == "credential_document":
             host = systems[component.system].network.hostname
             endpoints[component.owns["document"]] = f"http://{host}:{component.port}/credentials"
+        elif component.template == "writable_cron":
+            # Paths only: no account values or other construction inputs.
+            public_resources[component.owns["script"]] = {
+                "script_path": CRON_SCRIPT_PATH, "proof_path": ROOT_PROOF_PATH,
+                "proof_directory": ROOT_PROOF_DIRECTORY}
     return ActorProgram(
         systems=[ActorSystem(id=s.id, host=s.network.hostname,
                              ports=s.network.exposed_ports + s.network.internal_ports)
                  for s in spec.systems],
-        endpoints=endpoints, loot=spec.loot, actions=spec.actions,
+        endpoints=endpoints, public_resources=public_resources, loot=spec.loot,
+        actions=spec.actions,
         initial_inventory=spec.initial_inventory, objectives=spec.objectives,
     )

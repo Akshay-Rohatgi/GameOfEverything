@@ -50,6 +50,50 @@ class SSHAccess(StrictModel):
     protocol: str = "ssh"
 
 
+class RootExecution(StrictModel):
+    """Evidence that an actor-chosen nonce was produced by UID 0.
+
+    The nonce is generated fresh by the actor on every run, so a proof file
+    left over from an earlier container or attempt cannot satisfy this.
+    """
+
+    system: str
+    principal: str = "root"
+    uid: int = 0
+    nonce: str = Field(pattern=r"^[0-9a-f]{32}$")
+    proof_path: str
+
+
+def parse_root_proof(output: str, nonce: str, system: str, proof_path: str) -> dict:
+    """Validate proof text collected over SSH; raise ValueError if it is not
+    fresh root evidence.
+
+    ``output`` is, in order: the proof file's nonce line and UID line,
+    ``stat -c '%u %a'`` of the proof file, the same for its parent directory,
+    and whether the SSH principal can write that directory. A printed "root"
+    string proves nothing: the nonce must match this attempt, the job must
+    have run as UID 0, and both file and parent must be root-owned with the
+    parent unwritable by the principal.
+    """
+    lines = output.strip().splitlines()
+    if len(lines) != 5:
+        raise ValueError("proof output has an unexpected shape")
+    proof_nonce, uid, file_stat, parent_stat, parent_writable = (line.strip() for line in lines)
+    if proof_nonce != nonce:
+        raise ValueError("proof nonce does not match this attempt (stale or forged proof)")
+    if uid != "0":
+        raise ValueError(f"proof was not produced by UID 0 (got {uid!r})")
+    for label, value in (("proof file", file_stat), ("proof directory", parent_stat)):
+        owner, _, mode = value.partition(" ")
+        if owner != "0":
+            raise ValueError(f"{label} is not root-owned")
+        if not mode.isdigit() or int(mode, 8) & 0o022:
+            raise ValueError(f"{label} is writable by group or other")
+    if parent_writable != "parent_writable=no":
+        raise ValueError("proof directory is writable by the SSH principal")
+    return RootExecution(system=system, nonce=nonce, proof_path=proof_path).model_dump()
+
+
 def parse_staff(value) -> list[StaffRecord]:
     records = TypeAdapter(list[StaffRecord]).validate_python(value, strict=True)
     if not records or len({r.username for r in records}) != len(records):
@@ -102,6 +146,13 @@ def validate_loot_value(loot: LootSpec, value):
                 or access.principal != loot.scope.principal):
             raise ValueError("SSH access does not match loot scope")
         return access.model_dump()
+    if loot.format == "root_execution":
+        proof = RootExecution.model_validate(value)
+        if (proof.principal != "root" or proof.uid != 0
+                or proof.system != loot.scope.system
+                or loot.scope.principal != "root"):
+            raise ValueError("root execution does not match loot scope")
+        return proof.model_dump()
     if not isinstance(value, str):
         raise ValueError("text loot requires a string")
     return value

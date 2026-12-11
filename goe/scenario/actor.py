@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 import json
+import secrets
 import shlex
+import time
 from typing import Callable
 
 from goe.models.procedure import Procedure
@@ -13,11 +15,12 @@ from goe.scenario.models import (
     Acquisition, AcquiredLoot, ActionOutcome, ActionSpec, ActorContext, ActorProgram,
     ActorState, ExecutionReport, ObjectiveOutcome,
 )
-from goe.scenario.transforms import format_passwords, validate_loot_value
+from goe.scenario.transforms import format_passwords, parse_root_proof, validate_loot_value
 
 
 def action_context(program: ActorProgram, state: ActorState) -> ActorContext:
     return ActorContext(systems=program.systems, endpoints=program.endpoints,
+                        public_resources=program.public_resources,
                         initial_inventory=program.initial_inventory,
                         inventory=state.inventory).model_copy(deep=True)
 
@@ -48,6 +51,12 @@ def _captures(result) -> dict:
 _HTTP_CAPTURES = {"read_policy": "rule", "download_staff": "staff",
                   "read_credential_document": "credentials"}
 
+# The job runs once a minute; poll well past two schedule boundaries so a
+# write that lands just after a tick still has time to fire. Tests for the
+# negative controls shorten this rather than waiting out a real deadline.
+CRON_POLL_SECONDS = 150.0
+CRON_POLL_INTERVAL = 5.0
+
 
 def _http_procedure(action: ActionSpec, context: ActorContext) -> Procedure:
     capture = _HTTP_CAPTURES[action.implementation.mechanism]
@@ -67,10 +76,18 @@ def procedure_template(action: ActionSpec, program: ActorProgram) -> Procedure |
         return _http_procedure(action, action_context(program, ActorState()))
     if binding.mechanism == "ssh_authenticate":
         return _ssh_procedure(action, program, "${acquired_password}")
+    if binding.mechanism == "cron_escalate":
+        # The script-write step, with placeholders for the two runtime values.
+        # Proof polling repeats a read-only SSH check until the job fires.
+        paths = program.public_resources[binding.resource]
+        return _cron_write_procedure(action, program, "${acquired_password}",
+                                     "${actor_nonce}", paths)
     return None
 
 
-def _ssh_procedure(action: ActionSpec, program: ActorProgram, password: str) -> Procedure:
+def _ssh_procedure(action: ActionSpec, program: ActorProgram, password: str,
+                   remote: str = "id -un", step_id: str = "authenticate",
+                   capture: str = "principal") -> Procedure:
     binding = action.implementation
     host = next(s.host for s in program.systems if s.id == binding.system)
     # Quoting is done after reading actor inventory; arbitrary acquired strings
@@ -80,14 +97,125 @@ def _ssh_procedure(action: ActionSpec, program: ActorProgram, password: str) -> 
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "ConnectTimeout=5", "-o", "PreferredAuthentications=password",
         "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1",
-        "-p", "22", "-l", binding.principal, host, "id -un",
+        "-p", "22", "-l", binding.principal, host, remote,
     ])
+    expect = [{"exit_code": 0}]
+    if step_id == "authenticate":
+        expect.append({"stdout_regex": f"^{binding.principal}\\r?\\n?$"})
     return Procedure.model_validate({"procedure": [{
-        "step_id": "authenticate",
+        "step_id": step_id,
         "action": {"type": "exec_attacker", "command": command},
-        "expect": {"all": [{"exit_code": 0}, {"stdout_regex": f"^{binding.principal}\\r?\\n?$"}]},
-        "outputs": {"principal": "stdout"},
+        "expect": {"all": expect},
+        "outputs": {capture: "stdout"},
     }]})
+
+
+def _cron_write_procedure(action, program, password: str, nonce: str, paths: dict) -> Procedure:
+    """Replace the writable script's contents over SSH.
+
+    Truncating in place (not renaming) is the point: the principal owns the
+    file but not its root-owned directory. The script records this attempt's
+    nonce and the UID it actually ran as, atomically, in a directory the
+    principal cannot write.
+    """
+    proof = paths["proof_path"]
+    remote = (
+        f"cat > {paths['script_path']} <<'GOE_CRON_SCRIPT'\n"
+        "#!/bin/sh\n"
+        "umask 022\n"
+        f"printf '%s\\n%s\\n' '{nonce}' \"$(id -u)\" > {proof}.tmp\n"
+        f"mv {proof}.tmp {proof}\n"
+        "GOE_CRON_SCRIPT"
+    )
+    return _ssh_procedure(action, program, password, remote,
+                          step_id="replace_cron_script", capture="write")
+
+
+def _cron_proof_procedure(action, program, password: str, paths: dict) -> Procedure:
+    proof, directory = paths["proof_path"], paths["proof_directory"]
+    remote = (
+        f"test -f {proof} && cat {proof} && stat -c '%u %a' {proof} "
+        f"&& stat -c '%u %a' {directory} "
+        f"&& if test -w {directory}; then echo parent_writable=yes; "
+        "else echo parent_writable=no; fi"
+    )
+    return _ssh_procedure(action, program, password, remote,
+                          step_id="read_root_proof", capture="proof")
+
+
+def _verified_password(action, program, candidates, env, procedure_runner) -> str | None:
+    """The acquired candidate that really logs in as the scoped principal."""
+    binding = action.implementation
+    for candidate in candidates:
+        if candidate["username"] != binding.principal:
+            continue
+        result = procedure_runner(_ssh_procedure(action, program, candidate["password"]),
+                                  env, {})
+        if not result.passed:
+            continue
+        try:
+            captures = _captures(result)
+        except ValueError:
+            continue
+        if isinstance(captures.get("principal"), str) and \
+                captures["principal"].rstrip("\r\n") == binding.principal:
+            return candidate["password"]
+    return None
+
+
+class _ProcedureFailure(ValueError):
+    """A failed action that still has a reviewable procedure to report."""
+
+    def __init__(self, reason: str, procedure):
+        super().__init__(reason)
+        self.procedure = procedure
+
+
+def _cron_escalate(action, program, context, env, procedure_runner):
+    """Reconnect as the verified principal, replace the cron script, and wait
+    for the real root job. Returns (outputs, write procedure).
+
+    Failures are prefixed by category -- authentication, script-write,
+    scheduler, proof-validation -- so a report says which boundary held.
+    Every actor operation goes through SSH; nothing here touches Docker.
+    """
+    binding = action.implementation
+    access = _input(program, context, binding.inputs["access"])
+    if access["system"] != binding.system or access["principal"] != binding.principal:
+        raise ValueError("authentication: SSH capability does not match the escalation scope")
+    paths = context.public_resources[binding.resource]
+    password = _verified_password(action, program,
+                                  _input(program, context, binding.inputs["credentials"]),
+                                  env, procedure_runner)
+    if password is None:
+        raise ValueError("authentication: no acquired credential logs in as "
+                         f"{binding.principal}")
+    nonce = secrets.token_hex(16)
+    procedure = _cron_write_procedure(action, program, password, nonce, paths)
+    if not procedure_runner(procedure, env, {}).passed:
+        raise _ProcedureFailure(f"script-write: {paths['script_path']} is not writable "
+                                f"by {binding.principal} over SSH", procedure)
+    deadline = time.monotonic() + CRON_POLL_SECONDS
+    invalid = None
+    while True:
+        result = procedure_runner(_cron_proof_procedure(action, program, password, paths),
+                                  env, {})
+        if result.passed:
+            try:
+                text = _captures(result).get("proof")
+                return {"root": parse_root_proof(text, nonce, binding.system,
+                                                 paths["proof_path"])}, procedure
+            except (ValueError, AttributeError) as exc:
+                # A stale proof may still be overwritten by the next tick, so
+                # keep polling; remember why it was rejected for the report.
+                invalid = str(exc)
+        if time.monotonic() >= deadline:
+            if invalid is not None:
+                raise _ProcedureFailure(f"proof-validation: {invalid}", procedure)
+            raise _ProcedureFailure("scheduler: no root proof appeared within "
+                                    f"{CRON_POLL_SECONDS:g}s of replacing the script",
+                                    procedure)
+        time.sleep(min(CRON_POLL_INTERVAL, max(0.0, deadline - time.monotonic())))
 
 
 def execute_action(action: ActionSpec, program: ActorProgram, context: ActorContext,
@@ -133,6 +261,9 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
                 break
             if outputs is None:
                 raise ValueError("SSH authentication did not verify the scoped principal")
+        elif binding.mechanism == "cron_escalate":
+            outputs, procedure = _cron_escalate(action, program, context, env,
+                                                procedure_runner)
         else:
             raise ValueError(f"unsupported mechanism: {binding.mechanism}")
         loot = {item.id: item for item in program.loot}
@@ -144,7 +275,8 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
         return ActionOutcome(action=action.id, passed=True, reason="verified action outputs",
                              outputs=outputs, procedure=procedure)
     except Exception as exc:
-        return ActionOutcome(action=action.id, passed=False, reason=str(exc), procedure=procedure)
+        return ActionOutcome(action=action.id, passed=False, reason=str(exc),
+                             procedure=getattr(exc, "procedure", procedure))
 
 
 def objective_outcomes(program: ActorProgram, state: ActorState) -> list[ObjectiveOutcome]:

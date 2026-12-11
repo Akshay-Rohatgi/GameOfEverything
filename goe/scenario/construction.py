@@ -12,7 +12,8 @@ import string
 from goe.models.artifacts import BuildArtifact
 from goe.models.system import ServiceSpec
 from goe.scenario.models import (
-    BuildPlan, ComponentArtifact, DerivedValue, GeneratedValue, LiteralValue, ScenarioSpec,
+    CRON_JOB_PATH, CRON_SCRIPT_PATH, ROOT_PROOF_DIRECTORY, ROOT_PROOF_PATH, BuildPlan,
+    ComponentArtifact, DerivedValue, GeneratedValue, LiteralValue, ScenarioSpec,
 )
 from goe.scenario.transforms import (
     Credential, DERIVATIONS, PasswordRule, format_passwords, parse_staff,
@@ -143,6 +144,41 @@ def build_components(spec: ScenarioSpec, plan: BuildPlan) -> list[ComponentArtif
             readiness = (
                 "/usr/sbin/sshd -t && nc -z localhost 22 && "
                 "test \"$(/usr/sbin/sshd -T | awk '$1 == \"passwordauthentication\" {print $2}')\" = yes"
+            )
+        elif component.template == "writable_cron":
+            # The deliberate misconfiguration: a real root cron job runs, every
+            # minute, a maintenance script owned (and so writable) by the
+            # unprivileged account. The proof directory stays root-owned and
+            # unwritable by that account, which is what makes a proof file in
+            # it evidence of root execution rather than of file writing.
+            principal = objects[component.depends_on[0]].scope.principal
+            schedule = f"* * * * * root /bin/sh {CRON_SCRIPT_PATH}"
+            source = (
+                "set -euo pipefail\n"
+                "export DEBIAN_FRONTEND=noninteractive\n"
+                "apt-get update\n"
+                "apt-get install -y --no-install-recommends cron procps\n"
+                f"install -d -o root -g root -m 755 {ROOT_PROOF_DIRECTORY}\n"
+                f"rm -f {ROOT_PROOF_PATH} {ROOT_PROOF_PATH}.tmp\n"
+                f"printf '%s\\n' '#!/bin/sh' 'exit 0' > {CRON_SCRIPT_PATH}\n"
+                f"chown {shlex.quote(principal)}:root {CRON_SCRIPT_PATH}\n"
+                f"chmod 755 {CRON_SCRIPT_PATH}\n"
+                # /etc/cron.d entries need the user field, root ownership, no
+                # group/other write, and a trailing newline or cron ignores them.
+                f"printf '%s\\n' {shlex.quote(schedule)} > {CRON_JOB_PATH}\n"
+                f"chown root:root {CRON_JOB_PATH}\n"
+                f"chmod 644 {CRON_JOB_PATH}\n"
+                "pgrep -x cron >/dev/null || /usr/sbin/cron\n"
+            )
+            artifact = _script_artifact(component, source)
+            script = _render_script(artifact)
+            readiness = (
+                "pgrep -x cron >/dev/null"
+                f" && grep -Fxq {shlex.quote(schedule)} {CRON_JOB_PATH}"
+                f" && test \"$(stat -c '%U %a' {CRON_SCRIPT_PATH})\" = {shlex.quote(principal + ' 755')}"
+                f" && test \"$(stat -c '%u %a' {CRON_JOB_PATH})\" = '0 644'"
+                f" && test \"$(stat -c '%u %a' {ROOT_PROOF_DIRECTORY})\" = '0 755'"
+                f" && test ! -e {ROOT_PROOF_PATH}"
             )
         else:
             raise ValueError(f"unsupported template: {component.template}")

@@ -30,8 +30,16 @@ class Scope(StrictModel):
         return self
 
 
+# Public, fixed paths for the one writable-cron component allowed per system.
+# They carry no construction values, so the actor program may project them.
+CRON_SCRIPT_PATH = "/usr/local/bin/goe-maintenance.sh"
+CRON_JOB_PATH = "/etc/cron.d/goe-maintenance"
+ROOT_PROOF_DIRECTORY = "/var/lib/goe-root-proof"
+ROOT_PROOF_PATH = f"{ROOT_PROOF_DIRECTORY}/proof"
+
+
 class WorldObject(Named):
-    kind: Literal["document", "directory", "account", "service"]
+    kind: Literal["document", "directory", "account", "service", "file", "job"]
     scope: Scope
 
 
@@ -67,7 +75,7 @@ class LootSpec(Named):
     kind: Literal["knowledge", "artifact", "credential", "capability"]
     identity: str = Field(min_length=1)
     scope: Scope = Field(default_factory=Scope)
-    format: Literal["text", "rule", "staff", "credentials", "ssh_access"]
+    format: Literal["text", "rule", "staff", "credentials", "ssh_access", "root_execution"]
 
     @property
     def key(self) -> tuple[str, str, str | None, str | None]:
@@ -199,6 +207,10 @@ class ActorProgram(StrictModel):
 
     systems: list[ActorSystem]
     endpoints: dict[str, str]
+    # Public filesystem paths by resource id (e.g. a cron script and its proof
+    # location). Defaulted so version-1 programs recorded before this field
+    # existed still validate.
+    public_resources: dict[str, dict[str, str]] = Field(default_factory=dict)
     loot: list[LootSpec]
     actions: list[ActionSpec]
     initial_inventory: list[InitialLoot]
@@ -235,6 +247,7 @@ class ActorState(StrictModel):
 class ActorContext(StrictModel):
     systems: list[ActorSystem]
     endpoints: dict[str, str]
+    public_resources: dict[str, dict[str, str]] = Field(default_factory=dict)
     initial_inventory: list[InitialLoot]
     inventory: list[AcquiredLoot]
 

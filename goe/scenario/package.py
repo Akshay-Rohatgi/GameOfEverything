@@ -111,7 +111,11 @@ def _write_report(output: Path, report: ExecutionReport) -> None:
 
 def deploy_and_execute(spec: ScenarioSpec, components: list[ComponentArtifact], output: Path,
                        env_factory: Callable | None = None,
-                       procedure_runner: Callable | None = None) -> ExecutionReport:
+                       procedure_runner: Callable | None = None,
+                       after_deploy: Callable | None = None) -> ExecutionReport:
+    # after_deploy(env) is a test facility for negative controls (a stopped
+    # daemon, repaired permissions). Actor operations never use it: they run
+    # from the actor program, over the network, with acquired loot only.
     if env_factory is None:
         from goe.container.topology_environment import TopologyEnvironment
         env_factory = TopologyEnvironment
@@ -134,6 +138,8 @@ def deploy_and_execute(spec: ScenarioSpec, components: list[ComponentArtifact], 
                                                  stdout=stdout, stderr=stderr))
             if code != 0:
                 raise RuntimeError(f"component deployment/readiness failed: {component.component}")
+        if after_deploy is not None:
+            after_deploy(env)
         report = execute_progression(program, env, procedure_runner)
         report.deployment = deployments
     except Exception as exc:
