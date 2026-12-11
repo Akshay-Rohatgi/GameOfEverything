@@ -1,6 +1,7 @@
 # Next phase: complete the loot-based lab chain
 
-Status: planned; implementation starts after the current checkpoint.
+Status: Steps 1 and 2 are done and verified. Step 3's implementation and tests
+exist in the working tree but are not yet committed or reviewed; Step 4 remains.
 
 This is an intentionally vulnerable cybersecurity lab. Build and test real
 misconfigurations, attacker actions, and privilege boundaries inside the lab.
@@ -14,7 +15,8 @@ verified SSH access as `callie`, and writable-cron escalation to root.
 | Scenario runtime | `8c0eeea`: versioned YAML, construction/progression graphs, deterministic component builds, accumulating loot, and package replay. |
 | Model integration | `a99baba`: Sonnet 5.5 defaults, Haiku 5.5 for OS assignment/evaluation, optional Opus 5.5 overrides, and updated Converse handling. |
 | Scenario tests | 55 unit tests and five Docker acceptance tests passed. |
-| Regression suite | 475 passed; 14 existing failures reach Bedrock without credentials. These failures also occur on the original committed baseline. |
+| Latest verification | Fast suite: 533 passed with `-m "not docker and not llm"` and no AWS credentials. Docker: 9 passed in `tests/test_scenario_docker.py`; 9 passed in `tests/test_scenario_root_docker.py`, run across two invocations (the second re-ran two tests after a test-helper fix). |
+| Regression suite (at the original checkpoint) | 475 passed; 14 existing failures reach Bedrock without credentials. These failures also occur on the original committed baseline. |
 | Live model validation | Not yet performed; model request/response compatibility has been tested with mocks. |
 
 The current fixture ends at SSH authentication. It has no cron component, root
@@ -29,7 +31,7 @@ still needs to be demonstrated.
 | 1 | Repair the existing fast-test boundaries. | Done (`83d2801`): the full fast suite passes without AWS credentials or real model calls. |
 | 2 | Add an independently deployed credential source and input-aware retries. | Done: either discovery route can lead to SSH; late-arriving valid credentials recover from an earlier failed authentication. |
 | 3 | Add a real writable-cron component and escalation action. | An attacker operating as `callie` causes the lab's root cron job to execute and produces verified root evidence. |
-| 4 | Complete packaging, replay, and failure acceptance tests. | Both routes reach root in fresh runs and replay; missing permissions, stopped services, and stale evidence cannot satisfy the objective. |
+| 4 | Complete packaging, replay, and failure acceptance tests. | Partly covered by the Step 3 Docker tests; the three-fresh-run replay, doc updates and final commit remain. Both routes reach root in fresh runs and replay; missing permissions, stopped services, and stale evidence cannot satisfy the objective. |
 
 Live Bedrock verification is a separate track once AWS credentials are available.
 It does not block deterministic lab development.
