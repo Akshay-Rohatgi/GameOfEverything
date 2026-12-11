@@ -536,3 +536,34 @@ def test_export_and_replay_the_alternative_route_package(tmp_path, or_data):
     assert (output / "actions/fetch_leaked_credentials.yaml").exists()
     replay = replay_scenario(output, env_factory=SimulatedEnvironment)
     assert replay.success
+
+
+def test_merged_credentials_keep_provenance_for_every_producer(or_data):
+    next(a for a in or_data["actions"] if a["id"] == "fetch_leaked_credentials")["id"] = "zz_fetch_leaked_credentials"
+    program, env = deployed_program(or_data)
+    from goe.executor.runner import run
+
+    def corrupt_rule(procedure, environment, context):
+        result = run(procedure, environment, context)
+        for step in result.steps:
+            if "rule" in step.outputs:
+                value = json.loads(step.outputs["rule"])
+                value["parameters"]["suffix"] = "definitely_wrong"
+                step.outputs["rule"] = json.dumps(value)
+        return result
+
+    report = execute_progression(program, env, corrupt_rule)
+    assert report.success
+    entry = next(e for e in report.state.inventory if e.loot == "password_candidates")
+    assert entry.evidence.action == "derive_passwords"
+    assert [c.action for c in entry.contributions] == ["derive_passwords", "zz_fetch_leaked_credentials"]
+    assert all(c in report.state.acquisitions for c in entry.contributions)
+
+
+def test_builder_values_never_enter_actor_projection_or_initial_state(or_data):
+    scenario = spec(or_data)
+    resolved = resolve_inputs(scenario, compile_scenario(scenario).build_plan).resolved_inputs
+    password = resolved["account_password"]
+    program = actor_program(scenario)
+    assert password not in program.model_dump_json()
+    assert program.initial_inventory == []

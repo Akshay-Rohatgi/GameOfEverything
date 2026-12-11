@@ -155,3 +155,84 @@ def test_failed_real_deployment_cleans_up_without_acquiring_loot(docker_client, 
     assert report.state.inventory == []
     assert report.state.acquisitions == []
     assert_cleaned(docker_client, environments)
+
+
+def _break_route(components, component_id, route):
+    """Rename a deployed HTTP route so that clue/document is really unavailable."""
+    from goe.runtimes.registry import get_registry
+
+    component = next(c for c in components if c.component == component_id)
+    source = component.artifact.source_files["app.py"]
+    assert f"@app.get('/{route}')" in source
+    component.artifact.source_files["app.py"] = source.replace(
+        f"@app.get('/{route}')", f"@app.get('/removed_{route}')")
+    component.deploy_script = get_registry().deploy("flask", component.artifact)
+
+
+def _or_package(tmp_path, rename_fetch=False):
+    import yaml
+
+    from goe.scenario.models import ScenarioSpec
+
+    data = yaml.safe_load(OR_FIXTURE.read_text())
+    if rename_fetch:
+        # Sorts after authenticate_callie, so the failed login happens first.
+        next(a for a in data["actions"] if a["id"] == "fetch_leaked_credentials")["id"] = "zz_fetch_leaked_credentials"
+    scenario = ScenarioSpec.model_validate(data)
+    output, components = export_package(scenario, tmp_path / "scenario")
+    return scenario, output, components
+
+
+def test_both_deployed_routes_reach_ssh_and_hold_only_acquired_values(docker_client, tmp_path):
+    scenario, output, components = _or_package(tmp_path)
+    environments = []
+    report = deploy_and_execute(scenario, components, output,
+                                env_factory=tracking_factory(environments))
+    assert report.success, report.model_dump_json(indent=2)
+    assert report.objectives[0].evidence[0].action == "authenticate_callie"
+    assert report.state.inventory and all(e.evidence is not None for e in report.state.inventory)
+    password = json.loads((output / "construction-inputs.json").read_text())["resolved_inputs"]["account_password"]
+    assert password not in actor_program(scenario).model_dump_json()
+    assert_cleaned(docker_client, environments)
+
+
+def test_both_credential_routes_unavailable_never_grant_ssh(docker_client, tmp_path):
+    scenario, output, components = _or_package(tmp_path)
+    _break_route(components, "portal", "policy")
+    _break_route(components, "leaked_credentials", "credentials")
+    environments = []
+    report = deploy_and_execute(scenario, components, output,
+                                env_factory=tracking_factory(environments))
+    assert all(d.passed for d in report.deployment), report.error
+    assert not report.success
+    assert not any(e.loot == "callie_ssh_access" for e in report.state.inventory)
+    assert "authenticate_callie" not in report.state.attempted_actions
+    assert_cleaned(docker_client, environments)
+
+
+def test_late_valid_credentials_recover_from_a_real_failed_login(docker_client, tmp_path):
+    from goe.executor.runner import run
+
+    scenario, output, components = _or_package(tmp_path, rename_fetch=True)
+
+    def wrong_rule(procedure, environment, context):
+        result = run(procedure, environment, context)
+        for step in result.steps:
+            if "rule" in step.outputs:
+                value = json.loads(step.outputs["rule"])
+                value["parameters"]["suffix"] = "definitely_wrong"
+                step.outputs["rule"] = json.dumps(value)
+        return result
+
+    environments = []
+    report = deploy_and_execute(scenario, components, output,
+                                env_factory=tracking_factory(environments),
+                                procedure_runner=wrong_rule)
+    assert report.success, report.model_dump_json(indent=2)
+    logins = [a for a in report.actions if a.action == "authenticate_callie"]
+    assert [a.passed for a in logins] == [False, True]
+    entry = next(e for e in report.state.inventory if e.loot == "password_candidates")
+    assert [c.action for c in entry.contributions] == ["derive_passwords", "zz_fetch_leaked_credentials"]
+    names = {p.name for p in (output / "executed-procedures").iterdir()}
+    assert {"authenticate_callie.yaml", "authenticate_callie-attempt2.yaml"} <= names
+    assert_cleaned(docker_client, environments)

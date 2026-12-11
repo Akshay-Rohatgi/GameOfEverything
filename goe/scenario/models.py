@@ -215,6 +215,9 @@ class AcquiredLoot(StrictModel):
     loot: str
     value: JsonValue
     evidence: Acquisition | None = None
+    # Every successful producer that contributed to merged credential loot, in
+    # order. `evidence` stays the first producer; this keeps later ones too.
+    contributions: list[Acquisition] = Field(default_factory=list)
 
 
 class ActorState(StrictModel):

@@ -89,6 +89,14 @@ together, unavailable, missing-clue recovery, and late-credential recovery
 from a failed login, plus a Docker test exercising the alternative route with
 real HTTP and SSH.
 
+Completed as a follow-up: `AcquiredLoot.contributions` records every producer
+that contributed merged credentials (`evidence` remains the first). Docker
+cases now cover both routes together, both routes unavailable, and recovery
+from a real failed SSH login once the alternative credentials arrive, with
+distinct `authenticate_callie-attempt2.yaml` evidence. Builder passwords are
+asserted absent from the actor projection and every inventory entry carries
+acquisition evidence.
+
 ## 3. Complete SSH-to-root escalation
 
 Add a registered writable-cron component. It depends on the existing account,

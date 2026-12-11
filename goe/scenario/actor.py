@@ -257,10 +257,12 @@ def execute_progression(program: ActorProgram, env, procedure_runner: Callable |
                 if previous is not None and previous.evidence is not None:
                     if item.format == "credentials":
                         previous.value = _merge_credentials(previous.value, outcome.outputs[reward.capture])
+                        previous.contributions.append(evidence)
                     continue
                 if previous is not None:
                     state.inventory.remove(previous)
                 state.inventory.append(AcquiredLoot(
-                    loot=reward.loot, value=outcome.outputs[reward.capture], evidence=evidence))
+                    loot=reward.loot, value=outcome.outputs[reward.capture], evidence=evidence,
+                    contributions=[evidence]))
     return ExecutionReport(success=all(o.met for o in objectives if o.required),
                            state=state, actions=outcomes, objectives=objectives)
