@@ -1,4 +1,4 @@
-x---
+---
 id: python_path_hijack
 description: A privileged Python script imports a module from a directory that is writable by a low-privilege user, allowing module shadowing and code execution as the privileged user.
 required_vars: [script_path, hijackable_module, writable_dir]
