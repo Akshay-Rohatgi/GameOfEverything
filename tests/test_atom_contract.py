@@ -38,7 +38,7 @@ def test_every_atom_contract_validates_and_atoms_without_one_return_none():
         if result is not None:
             declared.append(path.stem)
     assert "sensitive_file" in declared
-    assert atom_loot_contract("set_suid") is None  # not converted
+    assert atom_loot_contract("xss_stored") is None  # not converted
 
 
 def test_loot_block_is_hidden_from_builder_prompts():
@@ -177,3 +177,64 @@ def test_contract_inputs_cannot_shadow_required_vars(monkeypatch):
         "loot": contract(consumes=["file_path"], inputs=["file_path"])})
     with pytest.raises(ValueError, match="duplicate required_vars"):
         atom_loot_contract("fake")
+
+
+# -- every declared contract is usable in a scenario --
+
+CONVERTED = sorted(p.stem for p in ATOMS.rglob("*.md") if atom_loot_contract(p.stem) is not None)
+
+
+def test_expected_atoms_are_converted():
+    assert len(CONVERTED) == 17
+    assert {"sensitive_file", "sqli_union", "sudoers_no_passwd", "set_suid", "jwt_weak_secret"} <= set(CONVERTED)
+
+
+def minimal_scenario(atom_id):
+    """One system, one atom component, an action per yield, foothold given up front."""
+    from goe.scenario.compiler import _is_web_atom
+
+    contract = atom_loot_contract(atom_id)
+    web = _is_web_atom(atom_id)
+    objects = [{"id": f"{role}_obj", "kind": kind, "scope": {"system": "box"}}
+               for role, kind in contract.owns.items()]
+    values = [{"id": f"v_{var}", "kind": "literal", "value": "callie" if var == "username" else "x"}
+              for var in contract.consumes]
+    component = {"id": "target", "template": "atom", "atom": atom_id, "system": "box",
+                 "owns": {role: f"{role}_obj" for role in contract.owns},
+                 "consumes": {var: f"v_{var}" for var in contract.consumes}}
+    if web:
+        component["runtime"] = "flask"
+    loot = [{"id": "foothold", "kind": "capability", "identity": "ssh_access",
+             "scope": {"system": "box", "principal": "callie"}, "format": "ssh_access"}]
+    actions, objectives = [], []
+    for item in contract.yields:
+        principal = item.principal if item.scope == "principal" else None
+        scope = {"system": "box", **({"principal": principal} if principal else {})}
+        loot.append({"id": f"got_{item.id}", "kind": item.kind, "identity": item.id,
+                     "scope": scope, "format": item.formats[0]})
+        action = {"id": f"take_{item.id}",
+                  "implementation": {"mechanism": "atom_acquire", "system": "box",
+                                     "resource": f"{item.source}_obj", "atom_yield": item.id},
+                  "rewards": [{"loot": f"got_{item.id}", "capture": "loot"}]}
+        if item.requires:
+            action["requires"] = {"loot": "foothold"}
+        actions.append(action)
+        objectives.append({"id": f"has_{item.id}", "requires": {"loot": f"got_{item.id}"}})
+    return {"version": 1, "id": f"atom_{atom_id}",
+            "systems": [{"id": "box", "os": "ubuntu", "services": [],
+                         "network": {"hostname": "box", "exposed_ports": [5000, 22],
+                                     "internal_ports": []}}],
+            "objects": objects, "values": values, "components": [component], "loot": loot,
+            "actions": actions,
+            "initial_inventory": [{"loot": "foothold",
+                                   "value": {"system": "box", "principal": "callie", "protocol": "ssh"}}],
+            "objectives": objectives}
+
+
+@pytest.mark.parametrize("atom_id", CONVERTED)
+def test_every_converted_atom_compiles_in_a_minimal_scenario(atom_id):
+    from goe.scenario.compiler import compile_scenario
+    from goe.scenario.models import ScenarioSpec
+
+    result = compile_scenario(ScenarioSpec.model_validate(minimal_scenario(atom_id)))
+    assert all(f"got_{y.id}" in result.reachable_loot for y in atom_loot_contract(atom_id).yields)

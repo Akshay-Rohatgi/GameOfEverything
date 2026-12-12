@@ -3,6 +3,15 @@ id: path_traversal_lfi
 type: web_vulnerability
 description: A path traversal / local file inclusion vulnerability where user-controlled input is used to construct a file path without sanitization, allowing an attacker to read arbitrary files on the server.
 required_vars: []
+loot:
+  version: 1
+  owns: {app: service}
+  consumes: []
+  yields:
+    - id: file_contents
+      kind: knowledge
+      formats: [text]
+      source: app
 ---
 # Atom: Path Traversal / Local File Inclusion
 

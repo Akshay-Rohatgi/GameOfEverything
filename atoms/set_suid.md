@@ -2,6 +2,19 @@
 id: set_suid
 description: Sets the SUID bit on a binary to allow execution as the file owner (usually root).
 required_vars: [binary_path]
+loot:
+  version: 1
+  owns: {binary: file}
+  consumes: [binary_path]
+  yields:
+    - id: root_via_suid
+      kind: capability
+      formats: [root_execution]
+      source: binary
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: Set SUID Bit
 A classic Unix-based privilege escalation vector.

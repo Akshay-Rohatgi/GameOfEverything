@@ -228,7 +228,36 @@ successful setup script for system components.
 3. **Root-execution evidence for atoms.** The cron template's proof protocol
    (fresh nonce, root-owned directory) is template-specific. Atoms that yield root
    need an equivalent evidence location (pilot gap 4).
-4. **The other 32 atoms** have no contract yet.
+4. **Twenty atoms have no contract**, because their loot doesn't fit the
+   existing formats (see below).
+
+## Conversion status
+
+17 of 37 atoms have contracts. Each compiles in a generated minimal scenario
+(`test_every_converted_atom_compiles_in_a_minimal_scenario`). All 37 builder
+prompts and the planner catalogs are byte-identical to the pre-conversion atoms.
+
+| Converted | Yields |
+|---|---|
+| `sensitive_file`, `sqli_union`, `sqli_blind` | credentials |
+| `bash_history_leak`, `exposed_env_vars`, `insecure_git_repo` | text, behind a foothold |
+| `redis_disable_auth`, `redis_replication_leak`, `mongodb_disable_auth`, `path_traversal_lfi`, `jwt_weak_secret` | text, over the network |
+| `sudoers_no_passwd`, `cron_job_hijack` | root, behind SSH as the configured user |
+| `motd_command_injection`, `writable_systemd_service`, `set_suid`, `set_capability` | root, behind any foothold |
+
+Not converted, by the missing piece:
+
+| Missing | Atoms |
+|---|---|
+| A "service access" capability format | `weak_service_password`, `database_expose`, `phpmyadmin_disable_auth`, `ftp_anon_upload`, `samba_insecure_share`, `cms_default_creds` |
+| A "code execution as principal" format, not tied to SSH | `cmd_injection`, `ssti_jinja2`, `insecure_deserialization`, `file_upload_bypass`, `postgres_rce` |
+| A web session or browser-side format | `sqli_tautology`, `xss_stored`, `xss_reflected`, `xss_admin_bot`, `toctou_race_condition` |
+| Key-based credentials and multi-system scenarios | `ssh_key_lateral` |
+| Composition with another atom to reach root | `python_path_hijack` |
+| Nothing: these are primitives, not vulnerabilities | `create_user`, `install_package` |
+
+Conditional yields (pilot gap 3) also apply to `set_suid` and `set_capability`:
+root depends on which binary or capability is configured.
 
 Service recipes are handled: an atom's `requires_service`/`requires_service_by`
 recipes are rendered for the system's distro and run before the component

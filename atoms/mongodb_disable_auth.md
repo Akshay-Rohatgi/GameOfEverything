@@ -3,6 +3,15 @@ id: mongodb_disable_auth
 description: Configures MongoDB to run without authentication and to bind to all network interfaces, exposing all databases to unauthenticated remote access.
 required_vars: []
 requires_service: mongodb
+loot:
+  version: 1
+  owns: {service: service}
+  consumes: []
+  yields:
+    - id: stored_data
+      kind: knowledge
+      formats: [text]
+      source: service
 ---
 # Atom: MongoDB Disable Auth
 MongoDB has historically shipped with authentication disabled by default. This atom ensures `authorization` is disabled in `mongod.conf` and that MongoDB listens on all interfaces, allowing any host to connect and read or write any database.

@@ -2,6 +2,19 @@
 id: motd_command_injection
 description: Makes a script in /etc/update-motd.d/ world-writable, allowing a low-privilege user to inject arbitrary commands that execute as root whenever any user logs in via SSH or su.
 required_vars: [motd_script_name]
+loot:
+  version: 1
+  owns: {script: file}
+  consumes: [motd_script_name]
+  yields:
+    - id: root_via_motd
+      kind: capability
+      formats: [root_execution]
+      source: script
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: MOTD Command Injection
 Scripts in `/etc/update-motd.d/` are executed as root each time a user logs in and the dynamic MOTD is generated. A world-writable script in this directory allows any local user to inject commands that run as root on the next login event.

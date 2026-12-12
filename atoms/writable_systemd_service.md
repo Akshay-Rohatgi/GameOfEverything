@@ -2,6 +2,19 @@
 id: writable_systemd_service
 description: Creates a systemd service unit file or its ExecStart script with world-writable permissions, allowing a low-privilege user to modify it and execute arbitrary code as root on service restart.
 required_vars: [service_name, exec_path]
+loot:
+  version: 1
+  owns: {unit: file}
+  consumes: [service_name, exec_path]
+  yields:
+    - id: root_via_service
+      kind: capability
+      formats: [root_execution]
+      source: unit
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: Writable Systemd Service
 A systemd service runs as root, but either its unit file or the script it executes is world-writable. When the service is restarted (e.g. after a reboot or manual restart), the attacker's injected code runs as root.

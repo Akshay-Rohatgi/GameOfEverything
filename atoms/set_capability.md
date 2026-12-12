@@ -2,6 +2,19 @@
 id: set_capability
 description: Sets a Linux capability on a binary using setcap, allowing it to perform privileged operations without the SUID bit. A subtler and often-overlooked privilege escalation vector.
 required_vars: [binary_path, capability]
+loot:
+  version: 1
+  owns: {binary: file}
+  consumes: [binary_path, capability]
+  yields:
+    - id: root_via_capability
+      kind: capability
+      formats: [root_execution]
+      source: binary
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: Set Capability
 Linux capabilities partition root privileges into discrete units. Assigning dangerous capabilities (e.g. `cap_setuid+ep`) to a binary owned or executable by a low-priv user allows privilege escalation without a visible SUID bit.
