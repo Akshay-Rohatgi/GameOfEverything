@@ -12,6 +12,7 @@ This LLM-based grader detects and fixes these issues before deployment.
 from __future__ import annotations
 
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,43 @@ def _is_valid_bash(script: str) -> tuple[bool, str]:
         return False, str(e)
 
 
+def _removed_ssh_key_material(original: str, fixed: str) -> list[str]:
+    """Lines the grader removed that write SSH key material — which it must never do.
+
+    The LLM grader's "duplicate file overwrite → delete the second" rule is correct for a
+    config file but catastrophic for an SSH key: the web→db chain plants a postgres private
+    key on one host and authorizes/decodes it on another, so the same base64 key write
+    legitimately appears more than once. Deleting one leaves an empty key file —
+    ``Load key "/tmp/pg_priv_key": invalid format`` → the chain deploy fails (observed LIVE
+    on the Rocky web→postgres chain, both hosts). Key material is unique, essential, and
+    idempotent to repeat, so removing such a write is never a valid conflict resolution.
+
+    A removed line counts when it is a non-append file write (``base64 -d >`` or
+    ``echo``/``printf`` with ``>`` but not ``>>``) AND it carries SSH key material — either
+    a key-ish target path or a base64 blob that decodes to a PEM ``-----BEGIN`` header.
+    """
+    import re
+
+    orig_lines = [ln.strip() for ln in original.strip().split("\n")]
+    fixed_set = set(ln.strip() for ln in fixed.strip().split("\n"))
+    removed = [ln for ln in orig_lines if ln and ln not in fixed_set]
+
+    # base64 of "-----BEGIN" (any PEM/OpenSSH key block) starts with this prefix.
+    pem_b64_prefix = "LS0tLS1CRUd"
+    key_path = re.compile(
+        r"\.ssh/|authorized_keys|id_rsa|id_ed25519|id_ecdsa|id_dsa|\.pem(?:\b|['\"])|_key\b"
+    )
+    offenders: list[str] = []
+    for ln in removed:
+        is_write = (">" in ln and ">>" not in ln
+                    and ("base64 -d" in ln or ln.startswith(("echo", "printf"))))
+        if not is_write:
+            continue
+        if pem_b64_prefix in ln or key_path.search(ln):
+            offenders.append(ln[:60])
+    return offenders
+
+
 def _detect_suspicious_truncation(original: str, fixed: str) -> bool:
     """Check if fixed script lost significant content AND has syntax errors.
 
@@ -124,6 +162,74 @@ def _detect_suspicious_truncation(original: str, fixed: str) -> bool:
         is_valid, _ = _is_valid_bash(fixed)
         return not is_valid
     return False
+
+
+_HEREDOC_START = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+
+
+def _mask_protected_regions(script: str) -> tuple[str, dict[str, str]]:
+    """Replace heredoc blocks and long base64 writes with atomic placeholder tokens.
+
+    The LLM grader's job is to delete *duplicate lines* (a second ``useradd``, a
+    password overwrite). But when it rewrites a whole script that contains a
+    ``cat <<'PHPCFG' … PHPCFG`` heredoc or a multi-KB ``echo '<b64>' | base64 -d``
+    line, it routinely corrupts the body (drops the closing delimiter, truncates
+    the base64) — the output fails validation and the grader reverts, doing nothing.
+    Masking each such region to a single-line token means the grader sees one
+    opaque unit it can keep or drop but cannot mangle; ``_restore_protected_regions``
+    puts the exact original bytes back afterwards. A token the grader deletes stays
+    deleted (and is then caught by the removed-key-material / syntax guards).
+    """
+    lines = script.split("\n")
+    out: list[str] = []
+    mapping: dict[str, str] = {}
+    i = 0
+    n = 0
+    while i < len(lines):
+        line = lines[i]
+        m = _HEREDOC_START.search(line)
+        if m:
+            delim = m.group(2)
+            block = [line]
+            j = i + 1
+            closed = False
+            while j < len(lines):
+                block.append(lines[j])
+                if lines[j].strip() == delim:
+                    closed = True
+                    j += 1
+                    break
+                j += 1
+            if closed:
+                token = f"__GOE_PROTECTED_{n}__"
+                mapping[token] = "\n".join(block)
+                out.append(token)
+                n += 1
+                i = j
+                continue
+            # Unterminated heredoc: leave untouched rather than mask a malformed block.
+        if len(line) > 200 and ("base64 -d" in line or re.search(r"printf\s+'%s'", line)):
+            token = f"__GOE_PROTECTED_{n}__"
+            mapping[token] = line
+            out.append(token)
+            n += 1
+            i += 1
+            continue
+        out.append(line)
+        i += 1
+    return "\n".join(out), mapping
+
+
+def _restore_protected_regions(script: str, mapping: dict[str, str]) -> str:
+    """Inverse of ``_mask_protected_regions``: splice the original bytes back in.
+
+    Tokens the grader kept are restored in place; tokens it deleted are simply
+    absent (an intentional duplicate removal). Idempotent and a no-op when mapping
+    is empty.
+    """
+    for token, original in mapping.items():
+        script = script.replace(token, original)
+    return script
 
 
 def grade_and_fix_script(
@@ -206,10 +312,25 @@ Return ONLY the fixed bash script. No explanation, no markdown fences, just the 
         lines = section.strip().split("\n")[:5]  # First 5 lines as sample
         entity_context += f"### {eid}\n```bash\n" + "\n".join(lines) + "\n...\n```\n\n"
 
+    # Mask heredoc bodies and long base64 writes so the grader cannot corrupt them
+    # (the #1 cause of grader output being rejected and reverted — see
+    # _mask_protected_regions). The grader operates on the masked script; the exact
+    # original bytes are spliced back before validation.
+    masked_script, protected = _mask_protected_regions(concatenated_script)
+    if verbose and protected:
+        logger.info(
+            f"[ScriptGrader] Masked {len(protected)} protected region(s) "
+            "(heredocs / base64 writes) before grading."
+        )
+
     user_msg = f"""{entity_context}## Full Concatenated Script
 
+Some large blocks (heredocs, base64 file writes) are shown as single
+`__GOE_PROTECTED_N__` placeholder tokens. Treat each token as one opaque line:
+keep it or delete it as a whole, but never split, edit, or rename it.
+
 ```bash
-{concatenated_script}
+{masked_script}
 ```
 
 Grade and fix this script. Remove conflicting commands (especially duplicate user creation and password overwrites). Return ONLY the fixed script."""
@@ -230,19 +351,34 @@ Grade and fix this script. Remove conflicting commands (especially duplicate use
         lines = fixed_script.split("\n")
         fixed_script = "\n".join(lines[1:-1]) if lines[-1].strip() == "```" else "\n".join(lines[1:])
 
-    # Validate the fixed script before accepting it
-    is_valid, error = _is_valid_bash(fixed_script)
-    is_truncated = _detect_suspicious_truncation(concatenated_script, fixed_script)
+    # Validate on the MASKED form. bashlex cannot parse a heredoc body, so
+    # validating the restored script would reject every heredoc-bearing script
+    # outright — the root cause of the grader reverting (and thus never fixing a
+    # real conflict) on exactly those scripts. The masked form carries each
+    # heredoc/base64 block as a single bashlex-parseable token while still
+    # reflecting the grader's structural line edits, so syntax/truncation checks
+    # are meaningful here. ``masked_script`` is the pre-grade baseline to diff against.
+    masked_fixed = fixed_script
+    is_valid, error = _is_valid_bash(masked_fixed)
+    is_truncated = _detect_suspicious_truncation(masked_script, masked_fixed)
 
-    if not is_valid or is_truncated:
+    # Restore the exact original bytes, then run the key-material guard on the real
+    # content (a dropped key token now shows as a removed key write and is caught).
+    fixed_script = _restore_protected_regions(masked_fixed, protected)
+    removed_keys = _removed_ssh_key_material(concatenated_script, fixed_script)
+
+    if not is_valid or is_truncated or removed_keys:
+        reason = (
+            f"removed SSH key material: {removed_keys}" if removed_keys
+            else f"syntax error: {error or 'truncation detected'}"
+        )
         logger.error(
             f"[ScriptGrader] Fixed script failed validation "
-            f"(valid={is_valid}, truncated={is_truncated}). "
-            f"Error: {error}. Reverting to original script."
+            f"(valid={is_valid}, truncated={is_truncated}, "
+            f"removed_key_material={bool(removed_keys)}). "
+            f"Reverting to original script. Reason: {reason}."
         )
-        return concatenated_script, [
-            f"Grader output rejected (syntax error: {error or 'truncation detected'})"
-        ]
+        return concatenated_script, [f"Grader output rejected ({reason})"]
 
     # Detect what changed
     warnings = _diff_summary(concatenated_script, fixed_script)

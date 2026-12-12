@@ -231,14 +231,15 @@ successful setup script for system components.
 3. **Root-execution evidence for atoms.** The cron template's proof protocol
    (fresh nonce, root-owned directory) is template-specific. Atoms that yield root
    need an equivalent evidence location (pilot gap 4).
-4. **Twenty atoms have no contract**, because their loot doesn't fit the
+4. **Twenty-one atoms have no contract**, because their loot doesn't fit the
    existing formats (see below).
 
 ## Conversion status
 
-17 of 37 atoms have contracts. Each compiles in a generated minimal scenario
-(`test_every_converted_atom_compiles_in_a_minimal_scenario`). All 37 builder
-prompts and the planner catalogs are byte-identical to the pre-conversion atoms.
+17 of 38 atoms have contracts. Each compiles in a generated minimal scenario
+(`test_every_converted_atom_compiles_in_a_minimal_scenario`). All builder
+prompts and the planner catalogs are byte-identical to the atoms without their
+`loot:` blocks.
 
 | Converted | Yields |
 |---|---|
@@ -253,7 +254,7 @@ Not converted, by the missing piece:
 | Missing | Atoms |
 |---|---|
 | A "service access" capability format | `weak_service_password`, `database_expose`, `phpmyadmin_disable_auth`, `ftp_anon_upload`, `samba_insecure_share`, `cms_default_creds` |
-| A "code execution as principal" format, not tied to SSH | `cmd_injection`, `ssti_jinja2`, `insecure_deserialization`, `file_upload_bypass`, `postgres_rce` |
+| A "code execution as principal" format, not tied to SSH | `cmd_injection`, `ssti_jinja2`, `insecure_deserialization`, `file_upload_bypass`, `postgres_rce`, `redis_rce` |
 | A web session or browser-side format | `sqli_tautology`, `xss_stored`, `xss_reflected`, `xss_admin_bot`, `toctou_race_condition` |
 | Key-based credentials and multi-system scenarios | `ssh_key_lateral` |
 | Composition with another atom to reach root | `python_path_hijack` |

@@ -2,7 +2,7 @@
 
 Status: proposal only. Nothing here is implemented.
 
-Twenty atoms have no loot contract because what they give an attacker doesn't
+Twenty-one atoms have no loot contract because what they give an attacker doesn't
 fit the existing formats (`text`, `rule`, `staff`, `credentials`, `ssh_access`,
 `root_execution`). See the [conversion survey](atom_conversion_survey.md#conversion-status).
 This proposes four formats and, for each, the code-side verifier that would
@@ -26,7 +26,7 @@ decide whether acquired output counts.
 | Format | Kind | Scope | Value shape | Verifier | Unblocks |
 |---|---|---|---|---|---|
 | `service_access` | capability | system, plus `service` (object id) | `{system, service, principal \| null, protocol}` | The access must be exercised: an authenticated or unauthenticated request whose response contains a fresh value the actor wrote earlier in the same attempt. | `weak_service_password`, `database_expose`, `phpmyadmin_disable_auth`, `ftp_anon_upload`, `samba_insecure_share`, `cms_default_creds` |
-| `code_execution` | capability | system, principal (the account the code runs as) | `{system, principal, uid, nonce, channel}` | Same pattern as `root_execution`: a fresh nonce produced by the target process, with the reported UID checked against the scoped principal's UID, read back over a channel the actor doesn't control. | `cmd_injection`, `ssti_jinja2`, `insecure_deserialization`, `file_upload_bypass`, `postgres_rce` |
+| `code_execution` | capability | system, principal (the account the code runs as) | `{system, principal, uid, nonce, channel}` | Same pattern as `root_execution`: a fresh nonce produced by the target process, with the reported UID checked against the scoped principal's UID, read back over a channel the actor doesn't control. | `cmd_injection`, `ssti_jinja2`, `insecure_deserialization`, `file_upload_bypass`, `postgres_rce`, `redis_rce` |
 | `web_session` | credential | system, principal (application user) | `{system, app, principal, token}` | Replay the token against an authenticated endpoint and confirm the application identifies the expected principal. Shape alone is never enough. | `sqli_tautology`, `xss_stored`, `xss_reflected`, `xss_admin_bot` |
 | `ssh_key` | credential | system, principal | `{username, key}` | Like `credentials`: proves itself only by a later login, so no grant beyond shape. A key that fails to log in never yields SSH access. | `ssh_key_lateral` (also needs multi-system scenarios) |
 

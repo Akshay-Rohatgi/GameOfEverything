@@ -120,7 +120,7 @@ The Runtime Spec you receive may include a `developer_rules` field. These are ma
 - The app must listen on 0.0.0.0 (not just 127.0.0.1) so other containers can reach it
 - For Express: use `app.listen(PORT, '0.0.0.0')`
 - For Flask: use `app.run(host='0.0.0.0', port=PORT)`
-- **Always use SQLite** for databases — never MySQL or MariaDB. MySQL requires a running service and is slow to start in Docker. SQLite is file-based and needs no service.
+- **For a web app's own data store, default to SQLite** — do not stand up MySQL/MariaDB just to back the app (it needs a running service and is slow in Docker; SQLite is file-based and needs none). **EXCEPTION:** when the System & Chain Context declares `mysql`/`mariadb`/`postgresql`, or the vulnerability itself is about that DB (e.g. `SELECT ... INTO OUTFILE`, phpMyAdmin, a MySQL privilege/privesc), use that declared DB and do NOT replace it with SQLite.
 - For SQLite in Express: use the `better-sqlite3` package (synchronous API). The runtime image includes `build-essential` and `python3` so native compilation works. Do NOT use `sql.js` or `nedb`.
 - For SQLite in Flask: use Python's stdlib `sqlite3` module
 - **Choose ONE seeding approach** — either seed inline at app startup (using `:memory:` or a file DB opened at startup) OR provide `db_setup` with schema/seed SQL, never both. If you seed inline in the app code, set `db_setup` to null/omit it entirely.
@@ -139,10 +139,25 @@ The Runtime Spec you receive may include a `developer_rules` field. These are ma
     NOT declare — an SMB-share entity must never install `openssh-server` or set up SSH login.
   - **No systemd (see the Target OS init model).** `systemctl` is NOT available in these
     containers — use direct process commands instead:
-    - Samba: `smbcontrol smbd reload-config` (config reload) or `pkill smbd && smbd -D` (full restart)
-    - SSH: `kill -HUP $(pgrep sshd)` (config reload without dropping connections)
-    - Apache: `apache2ctl graceful`
+    - Samba: `smbcontrol smbd reload-config 2>/dev/null || { pkill smbd 2>/dev/null; smbd -D; }`
+      (reload if running, else start) — a bare `pkill smbd && smbd -D` FAILS under `set -e` when smbd is not running
+    - SSH: `pkill -HUP sshd 2>/dev/null || true` (reload config) — a bare `kill -HUP $(pgrep sshd)`
+      FAILS when sshd is not running (`pgrep` empty → `kill` with no target errors)
+    - Apache: start-or-reload with `apachectl start 2>/dev/null || apachectl graceful` — nothing
+      auto-starts httpd in these containers, so a bare `apachectl graceful`/`reload` FAILS ("httpd
+      not running"). The `start ... || graceful` form starts it when down and reloads when already
+      up. (Works on both families; avoid Debian-only `apache2ctl` and calling the RHEL `httpd` binary directly.)
     - Never use `systemctl restart/reload/start/stop` — it will fail with exit code 1 under `set -e`
+  - **MySQL/MariaDB account host-matching (when your entity exposes or exploits a MySQL account
+    over the network or via phpMyAdmin):** a client connecting over TCP (`-h 127.0.0.1
+    --protocol=TCP`, phpMyAdmin configured with `host = '127.0.0.1'`, or any cross-host client)
+    authenticates as `'<user>'@'<ip>'` / `'<user>'@'%'`, NEVER `'<user>'@'localhost'` — bare
+    `localhost` is the Unix socket, which matches only the `@'localhost'` account. So any privilege
+    the exploit relies on over TCP (e.g. `GRANT FILE ON *.*` for `SELECT ... INTO OUTFILE`), any
+    password, and the account itself MUST target a `@'%'` (or `@'127.0.0.1'`) account that you
+    explicitly `CREATE USER 'root'@'%' ...` — granting only to `@'localhost'` leaves the TCP login
+    with none of it. Keep `'root'@'localhost'` on unix_socket auth (so passwordless `mysql -u root`
+    setup calls keep working) and create/alter the `@'%'` account separately.
   - Only assume a package is pre-installed if the System & Chain Context lists it as a provided
     service; otherwise install it.
   - **Tool availability in setup.sh:** Your script runs inside a Docker container. Do not assume

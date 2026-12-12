@@ -27,7 +27,8 @@ def test_atoms_lists_converted_atoms_and_what_they_yield(monkeypatch, capsys):
     assert "when: allowed_command in ['ALL']" in sudo
     sqli = next(line for line in out.splitlines() if line.strip().startswith("sqli_union"))
     assert " web " in sqli and "needs: network reach" in sqli
-    assert "Without a contract (20):" in out and "xss_stored" in out
+    total = len(list((Path(__file__).parent.parent / "atoms").rglob("*.md")))
+    assert f"Without a contract ({total - 17}):" in out and "xss_stored" in out
 
 
 def test_content_filtered_build_exits_cleanly_without_a_traceback(monkeypatch, capsys, tmp_path):
