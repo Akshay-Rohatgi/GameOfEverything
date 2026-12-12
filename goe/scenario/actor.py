@@ -251,6 +251,7 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
         procedure_runner = run
     procedure = None
     failed_logins: list[str] = []
+    tried_procedures: list[Procedure] = []
     try:
         binding = action.implementation
         proc_ctx = {"systems": {s.id: {"host": s.host, "port": str(s.ports[0]) if s.ports else ""}
@@ -275,6 +276,7 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
                 # Use no interpolation context for candidate data. The executor's
                 # interpolation preserves unknown placeholders literally.
                 procedure = _ssh_procedure(action, program, candidate["password"])
+                tried_procedures.append(procedure)
                 result = procedure_runner(procedure, env, {})
                 captures = _captures(result) if result.passed else {}
                 principal = captures.get("principal")
@@ -301,11 +303,12 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
                 raise ValueError(f"missing capture: {reward.capture}")
             outputs[reward.capture] = validate_loot_value(loot[reward.loot], outputs[reward.capture])
         return ActionOutcome(action=action.id, passed=True, reason="verified action outputs",
-                             outputs=outputs, procedure=procedure, failed_logins=failed_logins)
+                             outputs=outputs, procedure=procedure, failed_logins=failed_logins,
+                             tried_procedures=tried_procedures)
     except Exception as exc:
         return ActionOutcome(action=action.id, passed=False, reason=str(exc),
                              procedure=getattr(exc, "procedure", procedure),
-                             failed_logins=failed_logins)
+                             failed_logins=failed_logins, tried_procedures=tried_procedures)
 
 
 def objective_outcomes(program: ActorProgram, state: ActorState) -> list[ObjectiveOutcome]:

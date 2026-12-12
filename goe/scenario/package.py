@@ -113,6 +113,12 @@ def _write_report(output: Path, report: ExecutionReport) -> None:
                 else f"{action.action}-attempt{attempt[action.action]}")
         (directory / f"{name}.yaml").write_text(
             yaml.safe_dump(action.procedure.model_dump(mode="json"), sort_keys=False))
+        # When one attempt ran several procedures (one per password tried),
+        # keep each of them, not only the last.
+        if len(action.tried_procedures) > 1:
+            for index, tried in enumerate(action.tried_procedures, start=1):
+                (directory / f"{name}-candidate{index}.yaml").write_text(
+                    yaml.safe_dump(tried.model_dump(mode="json"), sort_keys=False))
 
 
 def deploy_and_execute(spec: ScenarioSpec, components: list[ComponentArtifact], output: Path,

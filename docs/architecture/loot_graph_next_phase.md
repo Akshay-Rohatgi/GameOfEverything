@@ -176,8 +176,9 @@ credentials name every producer. Version-1 packages exported by earlier code
 
 Known limitations, not yet addressed:
 
-- Within one SSH attempt, only the last candidate's procedure is recorded, not
-  one per password tried.
+- *Fixed:* when one SSH attempt tries several passwords, each procedure is kept
+  (`ActionOutcome.tried_procedures`, exported as `<attempt>-candidate<N>.yaml`).
+  The main `<attempt>.yaml` is still the last one, as before.
 - *Fixed:* a retry no longer repeats a password the server rejected.
   `ActorState.failed_logins` records rejected passwords per system and
   principal. Only a definite refusal counts (sshpass exit 5, or ssh exit 255 with

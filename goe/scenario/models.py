@@ -290,6 +290,9 @@ class ActionOutcome(StrictModel):
     procedure: Procedure | None = None
     # Passwords this attempt tried that did not verify the principal.
     failed_logins: list[str] = Field(default_factory=list)
+    # Every login procedure run in this attempt, in order. `procedure` is the
+    # last of them, kept for compatibility with earlier reports.
+    tried_procedures: list[Procedure] = Field(default_factory=list)
 
 
 class ObjectiveOutcome(StrictModel):

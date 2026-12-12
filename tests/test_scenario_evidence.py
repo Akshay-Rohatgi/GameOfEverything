@@ -117,3 +117,38 @@ def test_a_transient_failure_does_not_blacklist_the_password():
     assert not _login_rejected(result(255))              # ssh error with no message
     assert not _login_rejected(result(124))              # timeout
     assert not _login_rejected(SimpleNamespace(steps=[SimpleNamespace(raw=SimpleNamespace())]))
+
+
+# -- every password tried within one attempt is kept --
+
+def test_each_password_tried_in_one_attempt_gets_a_file(tmp_path):
+    data = yaml.safe_load(OR_FIXTURE.read_text())
+    # Both credential producers run before the login, so a single attempt tries
+    # the bad derived password and then the leaked one.
+    login = next(a for a in data["actions"] if a["id"] == "authenticate_callie")
+    login["id"] = "zz_authenticate"
+    # Runs after derive_passwords (bad candidates first) but before the login.
+    next(a for a in data["actions"] if a["id"] == "fetch_leaked_credentials")["id"] = "zz_a_fetch"
+    data["objectives"][0]["requires"] = {"loot": "callie_ssh_access"}
+    spec = ScenarioSpec.model_validate(data)
+    output, components = export_package(spec, tmp_path / "pkg")
+    report = deploy_and_execute(spec, components, output, env_factory=SimulatedEnvironment,
+                                procedure_runner=_corrupt_rule)
+    assert report.success
+    [attempt] = [a for a in report.actions if a.action == "zz_authenticate"]
+    assert attempt.passed and len(attempt.tried_procedures) == 2
+
+    directory = output / "executed-procedures"
+    names = sorted(p.name for p in directory.iterdir() if p.name.startswith("zz_authenticate"))
+    assert names == ["zz_authenticate-candidate1.yaml", "zz_authenticate-candidate2.yaml",
+                     "zz_authenticate.yaml"]
+    assert "definitely_wrong" in (directory / "zz_authenticate-candidate1.yaml").read_text()
+    assert "!2026" in (directory / "zz_authenticate-candidate2.yaml").read_text()
+    # The main file is still the last procedure, as before.
+    assert (directory / "zz_authenticate.yaml").read_text() == \
+        (directory / "zz_authenticate-candidate2.yaml").read_text()
+
+
+def test_single_password_attempts_add_no_candidate_files(tmp_path):
+    output, _ = _recovering_run(tmp_path)
+    assert not list((output / "executed-procedures").glob("*-candidate*.yaml"))
