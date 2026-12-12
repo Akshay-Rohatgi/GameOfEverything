@@ -8,7 +8,8 @@ import yaml
 
 from goe.scenario.models import (
     CRON_SCRIPT_PATH, ROOT_PROOF_DIRECTORY, ROOT_PROOF_PATH, ActorProgram, ActorSystem,
-    BuildPlan, CompiledScenario, ConstructionTask, DerivedValue, LiteralValue, Requirement,
+    BuildPlan, CompiledScenario, ConstructionTask, DerivedValue, GeneratedValue, LiteralValue,
+    Requirement,
     ScenarioSpec,
 )
 from goe.scenario.transforms import DERIVATIONS, PasswordRule, parse_staff, validate_loot_value
@@ -32,9 +33,32 @@ MECHANISMS = {
     "format_passwords": ({"rule": "rule", "staff": "staff"}, "candidates", "credentials"),
     "ssh_authenticate": ({"credentials": "credentials"}, "access", "ssh_access"),
     "read_credential_document": ({}, "credentials", "credentials"),
+    # Output format comes from the owning atom's contract yield.
+    "atom_acquire": ({}, "loot", None),
     "cron_escalate": ({"access": "ssh_access", "credentials": "credentials"},
                       "root", "root_execution"),
 }
+
+
+def _atom_contract(atom_id: str):
+    from goe.scenario.atom_contract import atom_loot_contract
+
+    contract = atom_loot_contract(atom_id)
+    if contract is None:
+        raise ValueError(f"atom has no loot contract: {atom_id}")
+    return contract
+
+
+def _contract_principal(scoped, component, values) -> str | None:
+    """The principal a contract yield/prerequisite names, bound for one component."""
+    if scoped.principal is not None:
+        return scoped.principal
+    if scoped.principal_from is None:
+        return None
+    value = values[component.consumes[scoped.principal_from]]
+    if not isinstance(value, LiteralValue) or not isinstance(value.value, str):
+        raise ValueError(f"principal_from must bind a literal principal: {component.id}")
+    return value.value
 
 
 def load_scenario(path: str | Path) -> ScenarioSpec:
@@ -137,11 +161,17 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
                 raise ValueError(f"invalid derived value {ref}: {exc}") from exc
 
     owners = {}
+    contracts = {}
     for component in spec.components:
         system = _known(systems, component.system, "component system")
-        if component.template not in COMPONENTS:
+        if component.template == "atom":
+            # Roles and consumed variables come from the atom's loot contract.
+            contract = contracts[component.id] = _atom_contract(component.atom)
+            roles, inputs = dict(contract.owns), set(contract.consumes)
+        elif component.template not in COMPONENTS:
             raise ValueError(f"unsupported template: {component.template}")
-        roles, inputs = COMPONENTS[component.template]
+        else:
+            roles, inputs = COMPONENTS[component.template]
         if set(component.owns) != set(roles) or set(component.consumes) != inputs:
             raise ValueError(f"invalid resource/value bindings for {component.template}")
         for role, ref in component.owns.items():
@@ -184,11 +214,15 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             if not isinstance(username, LiteralValue) or username.value != principal:
                 raise ValueError("account username must be a literal matching principal scope")
             password = values[component.consumes["password"]]
-            if not isinstance(password, DerivedValue) or password.inputs["username"] != username.id:
+            # A generated password suits accounts whose credentials leak through
+            # another component (e.g. an atom); a derived one must match the portal.
+            if isinstance(password, GeneratedValue):
+                pass
+            elif not isinstance(password, DerivedValue) or password.inputs["username"] != username.id:
                 raise ValueError("account password must derive from its username, rule, and staff")
-            if not any(c.template == "staff_portal" and c.system == component.system
-                       and c.consumes == {k: password.inputs[k] for k in ("rule", "staff")}
-                       for c in spec.components):
+            elif not any(c.template == "staff_portal" and c.system == component.system
+                         and c.consumes == {k: password.inputs[k] for k in ("rule", "staff")}
+                         for c in spec.components):
                 raise ValueError("account password must use the portal's rule and staff values")
     if set(owners) != set(objects):
         raise ValueError(f"resources lack ownership: {', '.join(sorted(set(objects) - set(owners)))}")
@@ -234,6 +268,7 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
 
     for action in spec.actions:
         binding = action.implementation
+        atom_yield = owner = None
         _known(systems, binding.system, "action system")
         check_requirement(action.requires, binding.system)
         if binding.mechanism not in MECHANISMS:
@@ -262,6 +297,27 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             if (obj.scope.system != binding.system or owner.template != expected[0]
                     or owner.owns[expected[1]] != obj.id):
                 raise ValueError(f"action resource scope/template mismatch: {action.id}")
+        elif binding.mechanism == "atom_acquire":
+            obj = _known(objects, binding.resource, "action resource")
+            owner = components[owners[obj.id]]
+            if owner.template != "atom" or obj.scope.system != binding.system:
+                raise ValueError(f"action resource scope/template mismatch: {action.id}")
+            atom_yield = next((y for y in contracts[owner.id].yields if y.id == binding.atom_yield), None)
+            if atom_yield is None:
+                raise ValueError(f"unknown atom yield {binding.atom_yield} for {owner.atom}")
+            role = next(r for r, ref in owner.owns.items() if ref == obj.id)
+            if role != atom_yield.source:
+                raise ValueError(f"atom yield {atom_yield.id} comes from role {atom_yield.source}, "
+                                 f"not {role}: {action.id}")
+            # Every contract prerequisite must be guaranteed by the requirement.
+            for prereq in atom_yield.requires:
+                principal = _contract_principal(prereq, owner, values)
+                matching = {item.key for item in spec.loot
+                            if item.format == prereq.format and item.scope.system == binding.system
+                            and (prereq.scope == "system" or item.scope.principal == principal)}
+                if satisfied(action.requires, loot, set(canonical) - matching):
+                    raise ValueError(f"action requirement does not guarantee atom prerequisite "
+                                     f"{prereq.format}: {action.id}")
         elif binding.resource is not None:
             raise ValueError("local transform cannot bind a world resource")
         if binding.mechanism == "ssh_authenticate":
@@ -296,7 +352,15 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
         reward_keys = set()
         for reward in action.rewards:
             item = _known(loot, reward.loot, "reward loot")
-            if reward.capture != capture or item.format != output_format:
+            if atom_yield is not None:
+                if (reward.capture != capture or item.format not in atom_yield.formats
+                        or item.kind != atom_yield.kind):
+                    raise ValueError(f"reward does not match atom yield {atom_yield.id}: {action.id}")
+                expected = (_contract_principal(atom_yield, owner, values)
+                            if atom_yield.scope == "principal" else None)
+                if item.scope.principal != expected:
+                    raise ValueError(f"atom reward principal scope mismatch: {reward.loot}")
+            elif reward.capture != capture or item.format != output_format:
                 raise ValueError(f"unsupported reward capture/format: {action.id}")
             if item.scope.system != binding.system:
                 raise ValueError(f"reward scope mismatch: {reward.loot}")

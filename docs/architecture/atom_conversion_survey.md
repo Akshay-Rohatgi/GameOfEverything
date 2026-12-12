@@ -184,3 +184,25 @@ one kind.
   actor state.
 - How are model-written procedures repaired or rejected, and how are repairs and
   pass rates measured?
+
+## Compiler wiring (static only)
+
+Scenarios can now declare atom-backed components and actions:
+
+- `template: atom` with `atom: <atom_id>`. Owned roles and their kinds, and
+  consumed variables, must match the atom's contract exactly.
+- `mechanism: atom_acquire` with `atom_yield: <yield id>`. The action's resource
+  must be owned by an atom component in the role the yield names as its source.
+  Rewards must use capture `loot` and match the yield's kind, formats and
+  principal scope. Every contract prerequisite must be guaranteed by the action's
+  requirement; `principal_from` binds through the component's consumed literal.
+- Accounts may use a generated password, for credentials that leak through
+  another component rather than being derived from a portal's rule.
+
+`tests/fixtures/scenarios/atom_sqli_ssh_sudo.yaml` chains SQL injection
+credentials, SSH login and sudo to root, and compiles with reachability checked.
+
+Not yet possible: building atom components (`build_components` raises a clear
+error until the LLM builder is wired in), executing `atom_acquire`, and atoms
+that need a platform service recipe (`requires_service`), because scenario
+systems cannot declare services.

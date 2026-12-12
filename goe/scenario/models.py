@@ -69,6 +69,15 @@ class ComponentSpec(Named):
     consumes: dict[str, str] = Field(default_factory=dict)
     depends_on: list[str] = Field(default_factory=list)
     port: int = Field(default=5000, ge=1, le=65535)
+    # With template "atom": the atom whose loot contract defines this
+    # component's owned roles and consumed variables.
+    atom: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
+
+    @model_validator(mode="after")
+    def atom_only_for_atom_template(self):
+        if (self.template == "atom") != (self.atom is not None):
+            raise ValueError("atom is required for, and only allowed with, template atom")
+        return self
 
 
 class LootSpec(Named):
@@ -109,6 +118,14 @@ class Implementation(StrictModel):
     resource: str | None = None
     inputs: dict[str, str] = Field(default_factory=dict)
     principal: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]*$")
+    # With mechanism "atom_acquire": the yield id in the owning atom's contract.
+    atom_yield: str | None = None
+
+    @model_validator(mode="after")
+    def atom_yield_only_for_atom_acquire(self):
+        if (self.mechanism == "atom_acquire") != (self.atom_yield is not None):
+            raise ValueError("atom_yield is required for, and only allowed with, atom_acquire")
+        return self
 
 
 class RewardSpec(StrictModel):

@@ -180,6 +180,11 @@ def build_components(spec: ScenarioSpec, plan: BuildPlan) -> list[ComponentArtif
                 f" && test \"$(stat -c '%u %a' {ROOT_PROOF_DIRECTORY})\" = '0 755'"
                 f" && test ! -e {ROOT_PROOF_PATH}"
             )
+        elif component.template == "atom":
+            # Atom-backed components are built by the LLM construction crew
+            # and recorded in the package; that builder is not wired in yet.
+            raise ValueError(f"atom-backed component {component.id} ({component.atom}) "
+                             "needs the LLM builder, which is not wired into scenarios yet")
         else:
             raise ValueError(f"unsupported template: {component.template}")
         result.append(ComponentArtifact(component=component.id, system=component.system,

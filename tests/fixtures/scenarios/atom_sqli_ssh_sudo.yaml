@@ -1,0 +1,106 @@
+# Compile-only fixture: atom-backed components declared through loot contracts.
+# Building it needs the LLM builder, which is not wired into scenarios yet.
+version: 1
+id: atom_sqli_ssh_sudo
+systems:
+  - id: office
+    os: ubuntu
+    services: []
+    network:
+      hostname: office
+      exposed_ports: [5000, 22]
+      internal_ports: []
+objects:
+  - id: web_app
+    kind: service
+    scope: {system: office}
+  - id: callie_account
+    kind: account
+    scope: {system: office, principal: callie}
+  - id: ssh_service
+    kind: service
+    scope: {system: office}
+  - id: sudo_rule
+    kind: file
+    scope: {system: office}
+values:
+  - id: account_username
+    kind: literal
+    value: callie
+  - id: account_password
+    kind: generated
+    length: 16
+  - id: sudo_command
+    kind: literal
+    value: ALL
+components:
+  - id: shop
+    template: atom
+    atom: sqli_union
+    system: office
+    owns: {app: web_app}
+    consumes: {username: account_username, password: account_password}
+  - id: account
+    template: account_setup
+    system: office
+    owns: {account: callie_account}
+    consumes: {username: account_username, password: account_password}
+  - id: ssh
+    template: ssh_configuration
+    system: office
+    owns: {service: ssh_service}
+    depends_on: [callie_account]
+  - id: sudo
+    template: atom
+    atom: sudoers_no_passwd
+    system: office
+    owns: {rule: sudo_rule}
+    consumes: {username: account_username, allowed_command: sudo_command}
+    depends_on: [callie_account]
+loot:
+  - id: leaked_credentials
+    kind: credential
+    identity: office_leaked_credentials
+    scope: {system: office}
+    format: credentials
+  - id: callie_ssh_access
+    kind: capability
+    identity: ssh_access
+    scope: {system: office, principal: callie}
+    format: ssh_access
+  - id: office_root_execution
+    kind: capability
+    identity: root_execution
+    scope: {system: office, principal: root}
+    format: root_execution
+actions:
+  - id: dump_users
+    implementation:
+      mechanism: atom_acquire
+      system: office
+      resource: web_app
+      atom_yield: leaked_credentials
+    rewards: [{loot: leaked_credentials, capture: loot}]
+  - id: authenticate_callie
+    requires: {loot: leaked_credentials}
+    implementation:
+      mechanism: ssh_authenticate
+      system: office
+      resource: ssh_service
+      principal: callie
+      inputs: {credentials: leaked_credentials}
+    rewards: [{loot: callie_ssh_access, capture: access}]
+  - id: escalate_via_sudo
+    requires: {loot: callie_ssh_access}
+    implementation:
+      mechanism: atom_acquire
+      system: office
+      resource: sudo_rule
+      atom_yield: root_via_sudo
+    rewards: [{loot: office_root_execution, capture: loot}]
+initial_inventory: []
+objectives:
+  - id: access_as_callie
+    requires: {loot: callie_ssh_access}
+  - id: execute_as_root
+    requires: {loot: office_root_execution}
