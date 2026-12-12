@@ -32,7 +32,7 @@ still needs to be demonstrated.
 | 1 | Repair the existing fast-test boundaries. | Done (`83d2801`): the full fast suite passes without AWS credentials or real model calls. |
 | 2 | Add an independently deployed credential source and input-aware retries. | Done: either discovery route can lead to SSH; late-arriving valid credentials recover from an earlier failed authentication. |
 | 3 | Add a real writable-cron component and escalation action. | An attacker operating as `callie` causes the lab's root cron job to execute and produces verified root evidence. |
-| 4 | Complete packaging, replay, and failure acceptance tests. | Covered by the Step 3 Docker tests (both routes, negative controls, replay across three fresh executions); evidence-export review remains. Both routes reach root in fresh runs and replay; missing permissions, stopped services, and stale evidence cannot satisfy the objective. |
+| 4 | Complete packaging, replay, and failure acceptance tests. | Covered by the Step 3 Docker tests (both routes, negative controls, replay across three fresh executions). Evidence export reviewed; see below. Both routes reach root in fresh runs and replay; missing permissions, stopped services, and stale evidence cannot satisfy the objective. |
 
 Live Bedrock verification is a separate track once AWS credentials are available.
 It does not block deterministic lab development.
@@ -164,6 +164,25 @@ must change incompatibly, add an explicit version migration rather than silently
 reinterpreting recorded packages.
 
 Proposed commit: `test(scenario): validate alternative routes and root replay`.
+
+### Evidence export review (done)
+
+`tests/test_scenario_evidence.py` pins what a package records when a login
+fails and later recovers: the report keeps every attempt in order with its
+failure reason, each attempt has its own `executed-procedures/` file, and merged
+credentials name every producer. Version-1 packages exported by earlier code
+(`8c0eeea`, `21788da`) still load, and replay is covered by
+`tests/test_scenario_compat.py`.
+
+Known limitations, not yet addressed:
+
+- Within one SSH attempt, only the last candidate's procedure is recorded, not
+  one per password tried.
+- A retry tries every merged candidate again, including ones that already
+  failed. Tracking failed credentials per candidate would avoid repeating them.
+- Executed procedures contain the acquired passwords in plaintext, as do the
+  construction inputs. This is expected for a lab package, but packages should
+  not be published as-is.
 
 ## Separate track: live model verification
 
