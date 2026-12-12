@@ -35,6 +35,23 @@ class BedrockError(Exception):
     pass
 
 
+class ContentFilteredError(BedrockError):
+    """The provider declined the request (``stopReason: content_filtered``).
+
+    Not a transient failure: retrying the same request is not expected to help.
+    """
+
+    def __init__(self, model_id: str, caller: str | None, request_id: str | None):
+        self.model_id = model_id
+        self.caller = caller
+        self.request_id = request_id
+        super().__init__(
+            f"Bedrock declined the {caller or 'model'} request to {model_id}: "
+            f"stopReason=content_filtered (request id {request_id or 'unknown'}). "
+            "No content was returned."
+        )
+
+
 def _get_client(region, akid, secret):
     """Return a cached bedrock-runtime client for the given credentials/region.
 
@@ -135,6 +152,10 @@ def call(
     usage = response.get("usage", {})
     input_tokens = usage.get("inputTokens", 0)
     output_tokens = usage.get("outputTokens", 0)
+
+    if response.get("stopReason") == "content_filtered":
+        raise ContentFilteredError(model_id, caller,
+                                   response.get("ResponseMetadata", {}).get("RequestId"))
 
     # Extract response text first so it's available for transcript capture below
     try:

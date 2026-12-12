@@ -122,6 +122,27 @@ class TestCall:
             with pytest.raises(BedrockError, match="Unexpected Bedrock response shape"):
                 call("model", "sys", [{"role": "user", "content": "x"}])
 
+    def test_content_filtered_response_raises_a_clear_error(self):
+        from goe.bedrock import BedrockError, ContentFilteredError, call
+        mock_client = MagicMock()
+        mock_client.converse.return_value = {
+            "ResponseMetadata": {"RequestId": "req-123"},
+            "output": {"message": {"role": "assistant", "content": []}},
+            "stopReason": "content_filtered",
+            "usage": {"inputTokens": 0, "outputTokens": 0},
+        }
+
+        with patch("boto3.client", return_value=mock_client):
+            with pytest.raises(ContentFilteredError) as raised:
+                call("us.anthropic.claude-sonnet-5-5", "sys",
+                     [{"role": "user", "content": "x"}], caller="architect")
+        error = raised.value
+        assert isinstance(error, BedrockError)  # existing handlers still catch it
+        assert (error.caller, error.request_id) == ("architect", "req-123")
+        assert "declined the architect request" in str(error)
+        assert "content_filtered" in str(error) and "req-123" in str(error)
+        assert "Unexpected Bedrock response shape" not in str(error)
+
     @pytest.mark.parametrize("family", ["sonnet", "opus", "haiku"])
     @pytest.mark.parametrize("prefix", ["", "us.", "global."])
     def test_claude_55_request_omits_temperature_and_budgets_reasoning(self, family, prefix):
