@@ -25,7 +25,7 @@ def atom_list() -> str:
         # Extract YAML frontmatter between --- delimiters
         if text.startswith("---"):
             fm_text = text.split("---", 2)[1]
-            fm = yaml.safe_load(fm_text)
+            fm = yaml.safe_load(fm_text) or {}
             atom_id = fm.get("id", path.stem)
             desc = fm.get("description", "")
             # Trim description to one short clause
