@@ -2,6 +2,19 @@
 id: cron_job_hijack
 description: Configures a root-owned cron job that invokes a script or binary writable by a low-privilege user, enabling privilege escalation.
 required_vars: [cron_schedule, script_path, username]
+loot:
+  version: 1
+  owns: {script: file, job: job}
+  consumes: [cron_schedule, script_path, username]
+  yields:
+    - id: root_via_cron
+      kind: capability
+      formats: [root_execution]
+      source: script
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: principal, principal_from: username}
 ---
 # Atom: Cron Job Hijack
 A root cron job calls a script or binary that is writable by a low-privilege user, allowing that user to replace it with arbitrary code that executes as root.

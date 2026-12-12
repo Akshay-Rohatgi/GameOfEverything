@@ -30,22 +30,40 @@ FORMAT_KINDS = {"rule": "knowledge", "staff": "artifact", "credentials": "creden
                 "ssh_access": "capability", "root_execution": "capability"}
 
 
-class LootPrerequisite(StrictModel):
+PRINCIPAL_PATTERN = r"^[a-z_][a-z0-9_-]*$"
+
+
+class _Scoped(StrictModel):
+    # "system": not tied to one principal on the component's system.
+    # "principal": tied to one principal, named either literally (`principal`,
+    # e.g. root) or by a consumed atom variable (`principal_from`, e.g.
+    # username), so the scenario binds it when the atom is used.
+    scope: Literal["system", "principal"] = "system"
+    principal: str | None = Field(default=None, pattern=PRINCIPAL_PATTERN)
+    principal_from: str | None = None
+
+    @model_validator(mode="after")
+    def principal_matches_scope(self):
+        named = sum(v is not None for v in (self.principal, self.principal_from))
+        if self.scope == "system" and named:
+            raise ValueError("system-scoped loot cannot name a principal")
+        if self.scope == "principal" and named != 1:
+            raise ValueError("principal-scoped loot needs exactly one of principal, principal_from")
+        return self
+
+
+class LootPrerequisite(_Scoped):
     """Loot the attacker must already hold before attempting acquisition."""
 
     format: LootFormat
-    # "system": any principal on the component's system will do.
-    # "principal": a specific principal, chosen when the scenario is written.
-    scope: Literal["system", "principal"] = "system"
 
 
-class LootYield(Named):
+class LootYield(Named, _Scoped):
     kind: LootKind
     # The scenario picks one of these per use, e.g. a leaked file can hold
     # free text or a credential pair.
     formats: list[LootFormat] = Field(min_length=1)
     source: str = Field(description="Owned resource role the loot comes from")
-    scope: Literal["system", "principal"] = "system"
     requires: list[LootPrerequisite] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -56,6 +74,9 @@ class LootYield(Named):
                 raise ValueError(f"loot format {fmt} requires kind {expected}, not {self.kind}")
         if len(set(self.formats)) != len(self.formats):
             raise ValueError("duplicate loot formats")
+        # Same rule as the compiler: root execution is scoped to root.
+        if "root_execution" in self.formats and self.principal != "root":
+            raise ValueError("root_execution loot must be scoped to principal root")
         return self
 
 
@@ -75,6 +96,11 @@ class AtomLootContract(StrictModel):
                 raise ValueError(f"yield {item.id} source is not an owned role: {item.source}")
         if len(set(self.consumes)) != len(self.consumes):
             raise ValueError("duplicate consumed variables")
+        for item in self.yields:
+            for scoped in (item, *item.requires):
+                if scoped.principal_from is not None and scoped.principal_from not in self.consumes:
+                    raise ValueError(f"principal_from is not a consumed variable: "
+                                     f"{scoped.principal_from}")
         return self
 
 

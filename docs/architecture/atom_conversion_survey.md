@@ -75,14 +75,48 @@ frontmatter block.
 - Frontmatter is inconsistent: only some atoms have `type`, and
   `required_vars` entries are free text (for example `password (optional)`).
 
-## Proposed pilot (five atoms, one per shape)
+## Pilot (five atoms, one per shape)
 
-1. `sensitive_file` or `bash_history_leak`: a file leak that yields credential loot.
-2. `redis_disable_auth`: open service access plus a service recipe dependency.
-3. `sqli_union`: a web vulnerability yielding leaked credentials.
-4. `sudoers_no_passwd` or `set_suid`: local privilege escalation from a foothold.
-5. `cron_job_hijack`: already hand-built, so it serves as the reference
-   for what conversion must reproduce.
+Contracts are declared on all five. For each, the architect's prompt and the
+planner's atom catalogs were checked byte-identical to their pre-conversion
+output.
+
+| Atom | Shape | Owns | Yields | Needs first |
+|---|---|---|---|---|
+| `sensitive_file` | File leak | `file` | credential (`credentials`) | SSH access, any principal |
+| `redis_disable_auth` | Open service | `service` | knowledge (`text`) | nothing (network reach) |
+| `sqli_union` | Web vulnerability | `app` (service) | credential (`credentials`) | nothing (network reach) |
+| `sudoers_no_passwd` | Local privilege | `rule` (file) | root execution, scoped to root | SSH access as `username` |
+| `cron_job_hijack` | Local privilege | `script` (file), `job` | root execution, scoped to root | SSH access as `username` |
+
+### Schema change from the pilot
+
+Yields and prerequisites can now name a principal: literally (`principal:
+root`) or through a consumed variable (`principal_from: username`), bound when
+the scenario uses the atom. Root execution must be scoped to `root`, matching the
+compiler rule.
+
+### Gaps the pilot exposed
+
+1. **No "service access" loot.** `redis_disable_auth` grants unauthenticated
+   access, but the only expressible yield is the stored data as `text`. A
+   capability format such as `service_access` is needed for a chain that uses
+   the service rather than reads it.
+2. **Web atoms can't link leaked data to shared values.** `sqli_union` has no
+   `required_vars`, so the leaked credentials aren't tied to any scenario value
+   and can't be guaranteed to log in elsewhere. Adding `required_vars` would
+   change what the planner pins in the existing flow, so this needs a decision:
+   new `required_vars`, or contract-only inputs.
+3. **Yields can depend on variable values.** `sudoers_no_passwd` only reaches root
+   if `allowed_command` allows it (`ALL` or a shell-escaping binary). The contract
+   claims root unconditionally, so compile-time reachability can overclaim.
+   Docker verification would catch it at run time.
+4. **Root proof has no declared location.** The hand-written `writable_cron`
+   template also owns a root-only proof directory and the cron daemon. The atom
+   owns neither, so the root-execution verifier's evidence location has to come
+   from the acquisition procedure or a new owned role.
+5. **Text loot has no shape check.** Redis data as `text` passes any string.
+   This is the verifier question below.
 
 ## Decisions
 

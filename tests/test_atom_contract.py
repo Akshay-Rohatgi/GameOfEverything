@@ -38,7 +38,7 @@ def test_every_atom_contract_validates_and_atoms_without_one_return_none():
         if result is not None:
             declared.append(path.stem)
     assert "sensitive_file" in declared
-    assert atom_loot_contract("redis_disable_auth") is None
+    assert atom_loot_contract("set_suid") is None  # not converted
 
 
 def test_loot_block_is_hidden_from_builder_prompts():
@@ -91,3 +91,64 @@ def test_free_text_required_vars_still_match(monkeypatch):
         "id": atom_id, "required_vars": ["file_path (optional)"],
         "loot": contract(consumes=["file_path"])})
     assert atom_loot_contract("fake") is not None
+
+
+# -- pilot atoms: one per shape --
+
+PILOT = {
+    "sensitive_file": ("credential", ["credentials"], "system", None, [("ssh_access", "system", None)]),
+    "redis_disable_auth": ("knowledge", ["text"], "system", None, []),
+    "sqli_union": ("credential", ["credentials"], "system", None, []),
+    "sudoers_no_passwd": ("capability", ["root_execution"], "principal", "root",
+                          [("ssh_access", "principal", "username")]),
+    "cron_job_hijack": ("capability", ["root_execution"], "principal", "root",
+                        [("ssh_access", "principal", "username")]),
+}
+
+
+@pytest.mark.parametrize("atom_id", sorted(PILOT))
+def test_pilot_contracts(atom_id):
+    kind, formats, scope, principal, requires = PILOT[atom_id]
+    [item] = atom_loot_contract(atom_id).yields
+    assert (item.kind, item.formats, item.scope, item.principal) == (kind, formats, scope, principal)
+    assert [(r.format, r.scope, r.principal_from) for r in item.requires] == requires
+
+
+@pytest.mark.parametrize("atom_id", sorted(PILOT))
+def test_pilot_prompts_and_existing_frontmatter_are_unchanged(atom_id):
+    import yaml
+
+    from goe.construction_crew.atoms import _frontmatter
+
+    prompt = load_atom_for_prompt(atom_id)
+    assert "loot:" not in prompt.split("---", 2)[1]
+    stripped = yaml.safe_load(prompt.split("---", 2)[1])
+    assert {k: v for k, v in _frontmatter(atom_id).items() if k != "loot"} == stripped
+
+
+def root_yield(**overrides):
+    item = {"id": "root", "kind": "capability", "formats": ["root_execution"], "source": "file",
+            "scope": "principal", "principal": "root",
+            "requires": [{"format": "ssh_access", "scope": "principal", "principal_from": "username"}]}
+    item.update(overrides)
+    return item
+
+
+def test_principal_scoped_contract_parses():
+    AtomLootContract.model_validate(contract(consumes=["username"], yields=[root_yield()]))
+
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"principal": "callie"}, "scoped to principal root"),
+    ({"scope": "system", "principal": None}, "scoped to principal root"),
+    ({"principal": None}, "exactly one of principal, principal_from"),
+    ({"principal_from": "username"}, "exactly one of principal, principal_from"),
+    ({"principal": "Root!"}, "pattern"),
+    ({"requires": [{"format": "ssh_access", "scope": "system", "principal_from": "username"}]},
+     "cannot name a principal"),
+    ({"requires": [{"format": "ssh_access", "scope": "principal", "principal_from": "operator"}]},
+     "not a consumed variable"),
+])
+def test_invalid_principal_scoping_is_rejected(overrides, message):
+    with pytest.raises(ValidationError, match=message):
+        AtomLootContract.model_validate(contract(consumes=["username"], yields=[root_yield(**overrides)]))

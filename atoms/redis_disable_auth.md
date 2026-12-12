@@ -3,6 +3,15 @@ id: redis_disable_auth
 description: Configures Redis to require no authentication by removing or commenting out the requirepass directive and binding to all interfaces, exposing it to unauthenticated remote access.
 required_vars: []
 requires_service: redis
+loot:
+  version: 1
+  owns: {service: service}
+  consumes: []
+  yields:
+    - id: stored_data
+      kind: knowledge
+      formats: [text]
+      source: service
 ---
 # Atom: Redis Disable Auth
 Redis ships with authentication disabled by default in many distributions. This atom explicitly ensures no password is required and that Redis is reachable on all network interfaces, making it accessible to any host that can reach the port.

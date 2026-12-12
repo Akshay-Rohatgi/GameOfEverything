@@ -2,6 +2,19 @@
 id: sudoers_no_passwd
 description: Grants a user the ability to run a specific command (or all commands) via sudo without a password, by adding a NOPASSWD entry to sudoers.
 required_vars: [username, allowed_command]
+loot:
+  version: 1
+  owns: {rule: file}
+  consumes: [username, allowed_command]
+  yields:
+    - id: root_via_sudo
+      kind: capability
+      formats: [root_execution]
+      source: rule
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: principal, principal_from: username}
 ---
 # Atom: Sudoers NOPASSWD
 A misconfigured sudoers rule allows a low-privilege user to run commands as root without knowing the root password—a classic and frequently exploited privilege escalation vector.
