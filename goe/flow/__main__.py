@@ -27,6 +27,8 @@ def _available_distros() -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="goe", description="Game of Everything")
     sub = parser.add_subparsers(dest="command", required=True)
+    from goe.scenario.cli import register_cli
+    register_cli(sub)
 
     run_p = sub.add_parser("run", help="Plan and build a single-system environment")
     run_p.add_argument("request", nargs="?", default="", help="Natural language request")
@@ -124,6 +126,9 @@ def main() -> None:
         _deployment_status(args)
     elif args.command == "destroy":
         _destroy_deployment(args)
+    elif args.command == "scenario":
+        from goe.scenario.cli import dispatch
+        dispatch(args)
 
 
 def _resolve_deployment_dir(value: Path) -> Path:

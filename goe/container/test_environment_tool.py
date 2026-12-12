@@ -216,6 +216,9 @@ TOOL_TO_INSTALL_CMD: Dict[str, str] = {
 class TestEnvironmentTool:
     """Manages Docker network + container lifecycle for snippet testing."""
 
+    # Not a pytest test class, despite the name.
+    __test__ = False
+
     def __init__(self, scope: str = "", hostname: str = "", target_image: str = "", enable_browser: bool = False, expose_ports: dict[int, int] | None = None, target_os: str = "ubuntu"):
         """Args:
             scope: Optional prefix for container and network names.

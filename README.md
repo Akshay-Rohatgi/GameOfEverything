@@ -28,6 +28,12 @@ uv sync --extra dev
 
 Set the AWS and model configuration in `goe.toml`, or provide it through the standard AWS environment variables.
 
+Agent calls default to Claude Sonnet 5.5. OS assignment and evaluation judging
+default to Claude Haiku 5.5. Use `[models.v2_overrides]` or `GOE_MODEL_<ROLE>`
+to select a different model for a role, such as Claude Opus 5.5 for `architect`.
+Claude 5.5 calls omit sampling parameters and allow up to 16,384 output tokens,
+including reasoning; explicit token limits still take precedence.
+
 ## Run v2
 
 ```bash
@@ -66,3 +72,45 @@ harness, and how to add a distribution.
 
 See [AWS deployment](docs/aws_deployment.md) before creating cloud resources. It covers
 network exposure, credentials, local state, failure recovery, teardown, and costs.
+
+## Opt-in loot scenarios
+
+The deterministic scenario workflow uses a versioned YAML definition and makes no
+Bedrock calls. Its first fixture collects a password policy and staff directory,
+formats password candidates from those clues, and authenticates over SSH as `callie`.
+
+```bash
+goe scenario validate tests/fixtures/scenarios/staff_policy_ssh.yaml
+goe scenario run tests/fixtures/scenarios/staff_policy_ssh.yaml --output output/staff-scenario
+goe scenario test output/staff-scenario
+```
+
+Validation derives construction and progression graphs without Docker. Run and
+test use fresh Docker containers and accumulating actor inventory, then clean up
+the topology. The output directory includes the definition, recorded construction
+inputs, component artifacts and scripts, Mermaid graphs, action procedures, and
+an execution report with objective evidence. Replay uses recorded values and
+starts with fresh actor state. Existing `goe run`, `goe test`, and AWS packages
+keep their existing workflows; scenario packages use `goe scenario test`.
+
+Other fixtures in `tests/fixtures/scenarios/` add a second, independently
+deployed credential route (`staff_policy_or_credential.yaml`) and writable-cron
+escalation to root (`staff_policy_ssh_root.yaml`).
+
+### Atom-backed components (partial)
+
+A scenario component can use `template: atom` to reference an atom from `atoms/`
+that declares a `loot:` contract in its frontmatter (17 of 38 do). The compiler
+checks the component and its `atom_acquire` actions against that contract.
+Exporting builds such components with the construction crew's Architect and
+Developer, which makes Bedrock calls; replay reuses the recorded build.
+
+```bash
+goe scenario atoms     # which atoms have a contract, what each yields and needs
+goe scenario validate tests/fixtures/scenarios/atom_sqli_ssh_sudo.yaml
+```
+
+Atom-backed scenarios validate and export, but cannot run yet: `atom_acquire`
+actions have no acquisition procedure. See the
+[atom conversion survey](docs/architecture/atom_conversion_survey.md) and the
+[scenario architecture](docs/architecture/scenario_architecture.md).

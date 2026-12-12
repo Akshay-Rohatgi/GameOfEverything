@@ -59,7 +59,13 @@ atoms:
 
 ## Confirmed Passing Fixtures ✅
 
-These fixtures have been validated through L2 testing:
+These fixtures have been validated through L2 testing. This status is
+historical: it predates the Claude 5.5 model defaults (`a99baba`).
+
+> **Re-check before relying on it.** On 2026-12-12, `sqli_php.yaml` failed at the
+> Architect step: Bedrock returned `stopReason: content_filtered` with no content
+> (reported as `ContentFilteredError`). The other fixtures were not re-run.
+> Whether a build is accepted depends on the AWS account and model used.
 
 | Fixture | Runtime | Atom | Status |
 |---------|---------|------|--------|

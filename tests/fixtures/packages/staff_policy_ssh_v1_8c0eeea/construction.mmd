@@ -1,0 +1,16 @@
+flowchart TD
+  v0["value: password_rule"]
+  v1["value: staff_records"]
+  v2["value: account_username"]
+  v3["value: account_password"]
+  v2 --> v3
+  v0 --> v3
+  v1 --> v3
+  c0["portal: staff_portal"]
+  v0 --> c0
+  v1 --> c0
+  c1["account: account_setup"]
+  v3 --> c1
+  v2 --> c1
+  c2["ssh: ssh_configuration"]
+  c1 --> c2

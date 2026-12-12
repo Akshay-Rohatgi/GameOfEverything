@@ -33,7 +33,7 @@ def _graph() -> EntityGraph:
     return EntityGraph.from_yaml(FIXTURES / "valid_2entity_chain.yaml")
 
 
-def test_package_writes_three_files(tmp_path):
+def test_package_writes_three_files(tmp_path, passthrough_grader):
     graph = _graph()
     built = {
         "sqli_entity": _outcome("sqli_entity", "echo sqli-deploy"),
@@ -81,7 +81,7 @@ def test_aws_spec_falls_back_to_operator_only_initial_entity(tmp_path):
     assert spec.systems[0].public is True
 
 
-def test_deploy_topo_order_and_postprocess(tmp_path):
+def test_deploy_topo_order_and_postprocess(tmp_path, passthrough_grader):
     graph = _graph()
     built = {
         "ssh_entity": _outcome("ssh_entity", "echo ssh-deploy"),
@@ -100,7 +100,7 @@ def test_deploy_topo_order_and_postprocess(tmp_path):
     assert (out / "deploy.sh").stat().st_mode & 0o111
 
 
-def test_playbook_step_count(tmp_path):
+def test_playbook_step_count(tmp_path, passthrough_grader):
     graph = _graph()
     built = {
         "sqli_entity": _outcome("sqli_entity", "x"),
@@ -271,7 +271,7 @@ def _bash_ok(path: Path) -> None:
     assert r.returncode == 0, r.stderr
 
 
-def test_package_writes_solve_script(tmp_path):
+def test_package_writes_solve_script(tmp_path, passthrough_grader):
     graph = _graph()
     built = {
         "sqli_entity": _outcome("sqli_entity", "echo sqli"),

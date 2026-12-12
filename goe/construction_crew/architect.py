@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 if TYPE_CHECKING:
     from goe.models.entity import Entity
 
-from goe.construction_crew.atoms import load_atom
+from goe.construction_crew.atoms import load_atom_for_prompt
 
 _SYSTEM_PROMPT = (
     Path(__file__).parent / "prompts" / "architect_system.md"
@@ -69,7 +69,7 @@ def plan(entity: "Entity", incoming_edges: dict, system_context: str | None = No
     model = cfg.model_for("architect")
 
     atom_content = "\n\n".join(
-        f"## Atom: {a}\n{load_atom(a)}" for a in (entity.atoms or [])
+        f"## Atom: {a}\n{load_atom_for_prompt(a)}" for a in (entity.atoms or [])
     )
 
     context_section = f"{system_context}\n" if system_context else ""

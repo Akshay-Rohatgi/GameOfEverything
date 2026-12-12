@@ -5,6 +5,19 @@ required_vars: [motd_script_name]
 # Debian/Ubuntu only: the dynamic-MOTD mechanism (/etc/update-motd.d run by pam_motd)
 # does not exist on the Red Hat family, so this technique has no RHEL/Rocky equivalent.
 families: [debian]
+loot:
+  version: 1
+  owns: {script: file}
+  consumes: [motd_script_name]
+  yields:
+    - id: root_via_motd
+      kind: capability
+      formats: [root_execution]
+      source: script
+      scope: principal
+      principal: root
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: MOTD Command Injection
 Scripts in `/etc/update-motd.d/` are executed as root each time a user logs in and the dynamic MOTD is generated. A world-writable script in this directory allows any local user to inject commands that run as root on the next login event.

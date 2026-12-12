@@ -3,6 +3,16 @@ id: sqli_blind
 type: web_vulnerability
 description: A blind SQL injection vulnerability where query results are not reflected in the response, but the application's behaviour (content shown/hidden, or response time) leaks information about the underlying data.
 required_vars: []
+loot:
+  version: 1
+  owns: {app: service}
+  consumes: [username, password]
+  inputs: [username, password]
+  yields:
+    - id: leaked_credentials
+      kind: credential
+      formats: [credentials]
+      source: app
 ---
 # Atom: Blind SQL Injection
 

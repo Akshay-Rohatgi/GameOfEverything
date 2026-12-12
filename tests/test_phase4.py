@@ -128,7 +128,7 @@ class TestSystemInterpolation:
 # ---------------------------------------------------------------------------
 
 class TestMultiSystemPackaging:
-    def test_per_system_deploy_scripts(self, tmp_path):
+    def test_per_system_deploy_scripts(self, tmp_path, passthrough_grader):
         from goe.packaging.packager import package
 
         graph = _multisystem_graph()
@@ -152,7 +152,7 @@ class TestMultiSystemPackaging:
         # docker-compose emitted
         assert (out / "docker-compose.yml").exists()
 
-    def test_docker_compose_content(self, tmp_path):
+    def test_docker_compose_content(self, tmp_path, passthrough_grader):
         from goe.packaging.packager import package
 
         graph = _multisystem_graph()
@@ -178,7 +178,7 @@ class TestMultiSystemPackaging:
         assert services["web_system"]["image"] == "ubuntu:22.04"
         assert services["db_system"]["image"] == "ubuntu:22.04"
 
-    def test_chain_playbook_written_when_provided(self, tmp_path):
+    def test_chain_playbook_written_when_provided(self, tmp_path, passthrough_grader):
         from goe.packaging.packager import package
 
         graph = _multisystem_graph()
@@ -318,7 +318,7 @@ class TestChainTestRunner:
             "ssh_pivot": _passed_outcome("ssh_pivot"),
         }
 
-    def test_passed_chain(self):
+    def test_passed_chain(self, passthrough_grader):
         from goe.executor.runner import ProcedureResult, StepOutcome
         from goe.executor.actions import ActionResult
         from goe.flow.chain_test import run_chain_test
@@ -350,7 +350,7 @@ class TestChainTestRunner:
         assert outcome.result.status == ChainTestStatus.PASSED
         assert outcome.procedure is chain_proc
 
-    def test_failed_chain_retries(self):
+    def test_failed_chain_retries(self, passthrough_grader):
         from goe.executor.runner import ProcedureResult, StepOutcome
         from goe.executor.actions import ActionResult
         from goe.flow.chain_test import run_chain_test
@@ -389,7 +389,7 @@ class TestChainTestRunner:
         # Initial attempt + MAX_RETRIES retry attempts
         assert run_call_count["n"] == 1 + MAX_RETRIES
 
-    def test_teardown_always_called(self):
+    def test_teardown_always_called(self, passthrough_grader):
         """Even if setup raises, teardown must be called."""
         from goe.flow.chain_test import run_chain_test
 

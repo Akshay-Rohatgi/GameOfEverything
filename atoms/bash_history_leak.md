@@ -2,6 +2,17 @@
 id: bash_history_leak
 description: Writes sensitive information (credentials, API keys, tokens) directly into a user's .bash_history file, and ensures the file is readable by other users on the system.
 required_vars: [username, sensitive_content]
+loot:
+  version: 1
+  owns: {history: file}
+  consumes: [username, sensitive_content]
+  yields:
+    - id: history_contents
+      kind: knowledge
+      formats: [text]
+      source: history
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: Bash History Leak
 A user's shell history contains sensitive data entered on the command line—passwords passed as arguments, API tokens in curl commands, database connection strings, etc. Weak file permissions expose this to other local users.

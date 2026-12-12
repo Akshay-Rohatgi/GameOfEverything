@@ -3,6 +3,16 @@ id: sqli_union
 type: web_vulnerability
 description: A UNION-based SQL injection vulnerability that allows an attacker to append a SELECT statement and extract data from arbitrary tables in the response.
 required_vars: []
+loot:
+  version: 1
+  owns: {app: service}
+  consumes: [username, password]
+  inputs: [username, password]
+  yields:
+    - id: leaked_credentials
+      kind: credential
+      formats: [credentials]
+      source: app
 ---
 # Atom: UNION-Based SQL Injection
 

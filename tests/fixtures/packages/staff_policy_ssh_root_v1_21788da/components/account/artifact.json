@@ -1,0 +1,11 @@
+{
+  "source_files": {
+    "setup.sh": "set -euo pipefail\nuseradd -m -s /bin/bash callie\nprintf '%s\\n' 'callie:Callie.Rivera!2026' | chpasswd\n"
+  },
+  "primary_source": "setup.sh",
+  "port": null,
+  "app_dir": "/opt/goe-scenario/account",
+  "db_setup": null,
+  "extra_deps": [],
+  "system_deps": []
+}

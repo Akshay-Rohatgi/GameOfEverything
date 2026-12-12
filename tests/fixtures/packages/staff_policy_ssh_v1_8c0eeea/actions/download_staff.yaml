@@ -1,0 +1,17 @@
+sessions: []
+procedure:
+- step_id: fetch
+  session: null
+  action:
+    type: http_request
+    method: GET
+    url: http://office:5000/directory
+    headers: {}
+    body: null
+  expect:
+    all:
+    - status: 200
+    - exit_code: 0
+  outputs:
+    staff: body
+  timeout: 10

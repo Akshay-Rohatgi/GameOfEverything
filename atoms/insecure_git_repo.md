@@ -2,6 +2,17 @@
 id: insecure_git_repo
 description: Creates a Git repository with sensitive information leaked in its commit history and weakly permissioned git hooks (e.g., pre-commit) that allow arbitrary command execution.
 required_vars: [repo_path, leaked_secret]
+loot:
+  version: 1
+  owns: {repo: directory}
+  consumes: [repo_path, leaked_secret]
+  yields:
+    - id: leaked_secret
+      kind: knowledge
+      formats: [text]
+      source: repo
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 
 # Atom: Insecure Git Repository

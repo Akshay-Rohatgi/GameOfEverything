@@ -136,3 +136,41 @@ def ubuntu_env_ctx(ubuntu_env):
         "target_port": "22",
         "edges": {},
     }
+
+
+# ---------------------------------------------------------------------------
+# Offline guard: only tests marked ``llm`` may reach Bedrock
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _block_real_bedrock(request, monkeypatch):
+    """Fail loudly if a non-``llm`` test builds a real bedrock-runtime client.
+
+    Tests that exercise Bedrock plumbing patch ``boto3.client`` (or the
+    call) themselves; that patch is applied after this one and wins.
+    """
+    if request.node.get_closest_marker("llm") or request.node.get_closest_marker("eval"):
+        return
+
+    import boto3
+
+    real_client = boto3.client
+
+    def _guarded(service_name, *args, **kwargs):
+        if service_name == "bedrock-runtime":
+            raise AssertionError(
+                "Unmocked Bedrock request in a non-llm test; patch the call or mark the test 'llm'."
+            )
+        return real_client(service_name, *args, **kwargs)
+
+    monkeypatch.setattr(boto3, "client", _guarded)
+
+
+@pytest.fixture
+def passthrough_grader(monkeypatch):
+    """Deterministic stand-in for the LLM deploy-script grader (returns the script unchanged)."""
+    from goe.packaging import grader
+
+    monkeypatch.setattr(
+        grader, "grade_and_fix_script", lambda concatenated, sections, **kw: (concatenated, [])
+    )

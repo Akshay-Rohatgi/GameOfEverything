@@ -2,6 +2,17 @@
 id: exposed_env_vars
 description: Appends sensitive environment variable exports (credentials, secrets, tokens) to a system-wide environment file (/etc/environment or /etc/profile), making them visible to all users who log in.
 required_vars: [var_name, var_value]
+loot:
+  version: 1
+  owns: {env_file: file}
+  consumes: [var_name, var_value]
+  yields:
+    - id: exposed_value
+      kind: knowledge
+      formats: [text]
+      source: env_file
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 # Atom: Exposed Environment Variables
 Credentials and secrets are hardcoded as environment variables in a system-wide login file. Any user who opens a shell will inherit these variables, and they are trivially discoverable via `printenv` or `cat /etc/environment`.

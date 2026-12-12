@@ -191,7 +191,7 @@ Overall quality: good
 ## Cost/Performance
 
 **LLM judge call**:
-- Model: Haiku 4.5 (fast, cheap)
+- Model: Haiku 5.5 by default; configurable with the `eval_judge` role
 - Cost: ~$0.001 per eval
 - Latency: ~2-3s per graph
 
