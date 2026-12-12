@@ -268,6 +268,9 @@ class ActorState(StrictModel):
     # acquired values (e.g. merged credentials) produce a new signature and
     # unlock another attempt.
     attempted_signatures: dict[str, list[str]] = Field(default_factory=dict)
+    # Passwords that failed SSH login, by "<system>/<principal>". A retry skips
+    # them, so merged credentials don't repeat a login already known to fail.
+    failed_logins: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class ActorContext(StrictModel):
@@ -276,6 +279,7 @@ class ActorContext(StrictModel):
     public_resources: dict[str, dict[str, str]] = Field(default_factory=dict)
     initial_inventory: list[InitialLoot]
     inventory: list[AcquiredLoot]
+    failed_logins: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class ActionOutcome(StrictModel):
@@ -284,6 +288,8 @@ class ActionOutcome(StrictModel):
     reason: str
     outputs: dict[str, JsonValue] = Field(default_factory=dict)
     procedure: Procedure | None = None
+    # Passwords this attempt tried that did not verify the principal.
+    failed_logins: list[str] = Field(default_factory=list)
 
 
 class ObjectiveOutcome(StrictModel):

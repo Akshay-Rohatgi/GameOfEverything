@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import secrets
 import shlex
 import time
@@ -22,7 +23,8 @@ def action_context(program: ActorProgram, state: ActorState) -> ActorContext:
     return ActorContext(systems=program.systems, endpoints=program.endpoints,
                         public_resources=program.public_resources,
                         initial_inventory=program.initial_inventory,
-                        inventory=state.inventory).model_copy(deep=True)
+                        inventory=state.inventory,
+                        failed_logins=state.failed_logins).model_copy(deep=True)
 
 
 def _input(program, context, ref):
@@ -218,12 +220,37 @@ def _cron_escalate(action, program, context, env, procedure_runner):
         time.sleep(min(CRON_POLL_INTERVAL, max(0.0, deadline - time.monotonic())))
 
 
+def login_key(binding) -> str:
+    return f"{binding.system}/{binding.principal}"
+
+
+# A refused password shows up as sshpass exit 5, or as ssh exit 255 with its
+# authentication-failure message (seen against the lab's OpenSSH with
+# NumberOfPasswordPrompts=1). Connection errors also exit 255 but with other
+# messages, and timeouts exit 124: those may be transient, so stay retryable.
+SSHPASS_REJECTED = 5
+SSH_ERROR = 255
+SSH_AUTH_FAILURE = re.compile(r"Permission denied \(")
+
+
+def _login_rejected(result) -> bool:
+    """True only when the server certainly refused this password."""
+    for step in result.steps:
+        code = getattr(step.raw, "exit_code", None)
+        if code == SSHPASS_REJECTED:
+            return True
+        if code == SSH_ERROR and SSH_AUTH_FAILURE.search(getattr(step.raw, "stderr", "") or ""):
+            return True
+    return False
+
+
 def execute_action(action: ActionSpec, program: ActorProgram, context: ActorContext,
                    env, procedure_runner: Callable | None = None) -> ActionOutcome:
     if procedure_runner is None:
         from goe.executor.runner import run
         procedure_runner = run
     procedure = None
+    failed_logins: list[str] = []
     try:
         binding = action.implementation
         proc_ctx = {"systems": {s.id: {"host": s.host, "port": str(s.ports[0]) if s.ports else ""}
@@ -240,20 +267,21 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
             )}
         elif binding.mechanism == "ssh_authenticate":
             candidates = _input(program, context, binding.inputs["credentials"])
+            known_bad = set(context.failed_logins.get(login_key(binding), []))
             outputs = None
             for candidate in candidates:
-                if candidate["username"] != binding.principal:
+                if candidate["username"] != binding.principal or candidate["password"] in known_bad:
                     continue
                 # Use no interpolation context for candidate data. The executor's
                 # interpolation preserves unknown placeholders literally.
                 procedure = _ssh_procedure(action, program, candidate["password"])
                 result = procedure_runner(procedure, env, {})
-                if not result.passed:
-                    continue
-                captures = _captures(result)
-                if not isinstance(captures.get("principal"), str):
-                    continue
-                if captures["principal"].rstrip("\r\n") != binding.principal:
+                captures = _captures(result) if result.passed else {}
+                principal = captures.get("principal")
+                if not isinstance(principal, str) or principal.rstrip("\r\n") != binding.principal:
+                    if _login_rejected(result):
+                        failed_logins.append(candidate["password"])
+                        known_bad.add(candidate["password"])
                     continue
                 outputs = {"access": {"system": binding.system,
                                       "principal": captures["principal"].rstrip("\r\n"),
@@ -273,10 +301,11 @@ def execute_action(action: ActionSpec, program: ActorProgram, context: ActorCont
                 raise ValueError(f"missing capture: {reward.capture}")
             outputs[reward.capture] = validate_loot_value(loot[reward.loot], outputs[reward.capture])
         return ActionOutcome(action=action.id, passed=True, reason="verified action outputs",
-                             outputs=outputs, procedure=procedure)
+                             outputs=outputs, procedure=procedure, failed_logins=failed_logins)
     except Exception as exc:
         return ActionOutcome(action=action.id, passed=False, reason=str(exc),
-                             procedure=getattr(exc, "procedure", procedure))
+                             procedure=getattr(exc, "procedure", procedure),
+                             failed_logins=failed_logins)
 
 
 def objective_outcomes(program: ActorProgram, state: ActorState) -> list[ObjectiveOutcome]:
@@ -375,6 +404,9 @@ def execute_progression(program: ActorProgram, env, procedure_runner: Callable |
         outcome = execute_action(action, program, action_context(program, state),
                                  env, procedure_runner)
         outcomes.append(outcome)
+        if outcome.failed_logins:
+            state.failed_logins.setdefault(login_key(action.implementation), []).extend(
+                outcome.failed_logins)
         if outcome.passed:
             state.succeeded_actions.append(action.id)
             evidence = Acquisition(action=action.id, outputs=outcome.outputs,

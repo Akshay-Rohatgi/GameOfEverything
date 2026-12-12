@@ -178,8 +178,10 @@ Known limitations, not yet addressed:
 
 - Within one SSH attempt, only the last candidate's procedure is recorded, not
   one per password tried.
-- A retry tries every merged candidate again, including ones that already
-  failed. Tracking failed credentials per candidate would avoid repeating them.
+- *Fixed:* a retry no longer repeats a password the server rejected.
+  `ActorState.failed_logins` records rejected passwords per system and
+  principal. Only a definite refusal counts (sshpass exit 5, or ssh exit 255 with
+  `Permission denied (`); connection errors and timeouts stay retryable.
 - Executed procedures contain the acquired passwords in plaintext, as do the
   construction inputs. This is expected for a lab package, but packages should
   not be published as-is.

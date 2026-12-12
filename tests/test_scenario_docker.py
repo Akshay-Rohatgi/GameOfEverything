@@ -235,4 +235,6 @@ def test_late_valid_credentials_recover_from_a_real_failed_login(docker_client, 
     assert [c.action for c in entry.contributions] == ["derive_passwords", "zz_fetch_leaked_credentials"]
     names = {p.name for p in (output / "executed-procedures").iterdir()}
     assert {"authenticate_callie.yaml", "authenticate_callie-attempt2.yaml"} <= names
+    # Real sshpass reports the rejection, so the retry skipped the bad password.
+    assert report.state.failed_logins == {"office/callie": ["Callie.Riveradefinitely_wrong"]}
     assert_cleaned(docker_client, environments)
