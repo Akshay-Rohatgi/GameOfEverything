@@ -160,7 +160,7 @@ def test_atom_yield_requires_atom_acquire(data):
 
 @pytest.mark.parametrize("mutate, message", [
     # Component bindings follow the contract.
-    (lambda d: by_id(d["components"], "shop").update(atom="set_suid"), "has no loot contract"),
+    (lambda d: by_id(d["components"], "shop").update(atom="xss_stored"), "has no loot contract"),
     (lambda d: by_id(d["components"], "shop").update(atom="no_such_atom"), "has no loot contract"),
     (lambda d: by_id(d["components"], "shop").update(owns={"service": "web_app"}), "invalid resource/value bindings"),
     (lambda d: by_id(d["components"], "shop")["consumes"].pop("password"), "invalid resource/value bindings"),
