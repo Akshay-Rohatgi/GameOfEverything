@@ -70,8 +70,8 @@ frontmatter block.
 
 ## Data problems found
 
-- `atoms/python_path_hijack.md` begins with `x---`, so its frontmatter does not
-  parse and `_frontmatter()` returns `{}` for it. This looks like a typo.
+- `atoms/python_path_hijack.md` began with `x---`, so its frontmatter did not
+  parse. Fixed in `a937d00`.
 - Frontmatter is inconsistent: only some atoms have `type`, and
   `required_vars` entries are free text (for example `password (optional)`).
 
@@ -97,8 +97,42 @@ frontmatter block.
   example credentials, file content, capability, root proof) decides whether
   output is valid loot. A model-written procedure can produce output but cannot
   decide that it counts.
-- **Loot metadata goes in the existing atom frontmatter** as new optional keys
-  (owned resources, consumed values, loot contract, acquisition hint).
+- **Loot metadata goes in the existing atom frontmatter**, under one `loot:` key.
+
+## The `loot:` contract (version 1)
+
+Parsed and validated by `goe/scenario/atom_contract.py`
+(`atom_loot_contract(atom_id)`). The scenario compiler does not consume it yet.
+Worked example, from `atoms/sensitive_file.md`:
+
+```yaml
+loot:
+  version: 1
+  owns: {file: file}                  # role -> world object kind
+  consumes: [file_path, file_content] # must be listed in required_vars
+  yields:
+    - id: file_contents
+      kind: credential
+      formats: [credentials]          # the scenario picks one per use
+      source: file                    # which owned role the loot comes from
+      requires:                       # loot the attacker needs first
+        - {format: ssh_access, scope: system}
+```
+
+| Field | Meaning | Checked |
+|---|---|---|
+| `owns` | Resources the component creates, by role. | Kinds must be scenario `WorldObject` kinds. At least one. |
+| `consumes` | Atom variables the component takes as shared values. | Each must be in `required_vars` (free-text entries match on their first word). |
+| `yields[].kind`, `formats` | What the attacker can obtain. | Formats must be scenario loot formats and agree with the kind, using the compiler's own kind/format pairs. |
+| `yields[].source` | The owned resource the loot is read from. | Must be an `owns` role. |
+| `yields[].requires` | Loot held before acquisition, e.g. a foothold. | Format must exist. `scope: system` means any principal on that system; `principal` means one chosen in the scenario. |
+
+Deliberately left out: how to build the component and how to acquire the loot.
+An LLM writes both from the atom's prose; the contract is what code checks.
+
+Pilot note: `sensitive_file` declares only the credential case. A file holding
+free text would be a separate `knowledge`/`text` yield, because one yield has
+one kind.
 
 ## Division of work
 
@@ -110,7 +144,9 @@ frontmatter block.
 
 - Which loot formats need verifiers first? Existing ones cover credentials, rule,
   staff list, SSH access and root execution.
-- How will converted atoms be tested without changing `goe run` behavior? Every
-  other consumer of atom frontmatter needs auditing first.
+- How does a verifier check text or file loot it cannot validate by shape?
+  Credentials prove themselves by a later login; free text may need a
+  validator-side comparison with recorded construction values, kept out of
+  actor state.
 - How are model-written procedures repaired or rejected, and how are repairs and
   pass rates measured?

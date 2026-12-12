@@ -113,8 +113,11 @@ def strip_loot_metadata(markdown: str) -> str:
     if len(parts) < 3:
         return markdown
     lines = parts[1].split("\n")
+    # The final element is the text between the last newline and the closing
+    # "---" (normally empty). It is never part of a block, so keep it as-is.
+    *body, tail = lines
     kept, skipping = [], False
-    for line in lines:
+    for line in body:
         if line.startswith(f"{LOOT_METADATA_KEY}:"):
             skipping = True
             continue
@@ -123,9 +126,9 @@ def strip_loot_metadata(markdown: str) -> str:
             skipping = False
         if not skipping:
             kept.append(line)
-    if len(kept) == len(lines):
+    if len(kept) == len(body):
         return markdown
-    return "---".join([parts[0], "\n".join(kept), parts[2]])
+    return "---".join([parts[0], "\n".join([*kept, tail]), parts[2]])
 
 
 def load_atom_for_prompt(atom_id: str) -> str:

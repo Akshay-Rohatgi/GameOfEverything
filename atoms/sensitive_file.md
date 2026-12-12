@@ -2,6 +2,17 @@
 id: sensitive_file
 description: Creates a file that contains sensitive information with weak permissions that can be exploited.
 required_vars: [file_path, file_content]
+loot:
+  version: 1
+  owns: {file: file}
+  consumes: [file_path, file_content]
+  yields:
+    - id: file_contents
+      kind: credential
+      formats: [credentials]
+      source: file
+      requires:
+        - {format: ssh_access, scope: system}
 ---
 
 # Atom: Sensitive File Creation
