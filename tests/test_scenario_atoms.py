@@ -210,3 +210,60 @@ def test_unguarded_root_reward_is_rejected(data):
     by_id(data["actions"], "escalate_via_sudo")["rewards"] = [{"loot": "fake_root", "capture": "loot"}]
     with pytest.raises(ValueError, match="root execution requires root principal scope"):
         compile_data(data)
+
+
+# -- atoms that need a platform service recipe --
+
+REDIS_SCENARIO = {
+    "version": 1, "id": "atom_redis",
+    "systems": [{"id": "cache", "os": "ubuntu", "services": [],
+                 "network": {"hostname": "cache", "exposed_ports": [6379], "internal_ports": []}}],
+    "objects": [{"id": "redis_service", "kind": "service", "scope": {"system": "cache"}}],
+    "values": [],
+    "components": [{"id": "cache_db", "template": "atom", "atom": "redis_disable_auth",
+                    "system": "cache", "owns": {"service": "redis_service"}}],
+    "loot": [{"id": "cached_data", "kind": "knowledge", "identity": "cache_data",
+              "scope": {"system": "cache"}, "format": "text"}],
+    "actions": [{"id": "read_cache",
+                 "implementation": {"mechanism": "atom_acquire", "system": "cache",
+                                    "resource": "redis_service", "atom_yield": "stored_data"},
+                 "rewards": [{"loot": "cached_data", "capture": "loot"}]}],
+    "objectives": [{"id": "read_cached_data", "requires": {"loot": "cached_data"}}],
+}
+
+
+def test_service_recipe_is_installed_before_the_atom_component(tmp_path):
+    import copy
+    import re
+
+    from goe.scenario.package import export_package
+
+    spec = ScenarioSpec.model_validate(copy.deepcopy(REDIS_SCENARIO))
+    _, [component] = export_package(spec, tmp_path / "pkg", atom_builder=FakeBuilder())
+    script = component.deploy_script
+    runs = re.findall(r"^bash (\S+)$", script, re.MULTILINE)
+    assert runs == ["/opt/goe-scenario/cache_db/services.sh", "/opt/goe-scenario/cache_db/component.sh"]
+    import base64
+    encoded = {dest: data for data, dest in
+               re.findall(r"printf '%s' '([^']+)' \| base64 -d > (\S+)", script)}
+    services = base64.b64decode(encoded["/opt/goe-scenario/cache_db/services.sh"]).decode()
+    assert "redis-server" in services
+    assert base64.b64decode(encoded["/opt/goe-scenario/cache_db/component.sh"]).decode() == \
+        "#!/bin/bash\necho cache_db\n"
+
+
+def test_builder_is_told_which_services_the_platform_provides():
+    from goe.scenario.atom_builder import system_context
+
+    spec = ScenarioSpec.model_validate(REDIS_SCENARIO)
+    context = system_context(spec, spec.components[0], {})
+    assert "before this component: `redis`. Do not install or start them." in context
+
+
+def test_atoms_without_services_deploy_their_script_directly(data, tmp_path):
+    from goe.scenario.package import export_package
+
+    _, components = export_package(ScenarioSpec.model_validate(data), tmp_path / "pkg",
+                                   atom_builder=FakeBuilder())
+    sudo = next(c for c in components if c.component == "sudo")
+    assert "services.sh" not in sudo.deploy_script

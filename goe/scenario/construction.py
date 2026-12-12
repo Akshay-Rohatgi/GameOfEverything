@@ -190,7 +190,7 @@ def build_components(spec: ScenarioSpec, plan: BuildPlan,
             from goe.scenario.atom_builder import build_with_crew, component_artifact
 
             artifact = (atom_builder or build_with_crew)(spec, component, inputs)
-            result.append(component_artifact(spec, component, artifact))
+            result.append(component_artifact(spec, component, artifact, inputs))
             continue
         else:
             raise ValueError(f"unsupported template: {component.template}")

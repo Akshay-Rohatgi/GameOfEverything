@@ -202,7 +202,34 @@ Scenarios can now declare atom-backed components and actions:
 `tests/fixtures/scenarios/atom_sqli_ssh_sudo.yaml` chains SQL injection
 credentials, SSH login and sudo to root, and compiles with reachability checked.
 
-Not yet possible: building atom components (`build_components` raises a clear
-error until the LLM builder is wired in), executing `atom_acquire`, and atoms
-that need a platform service recipe (`requires_service`), because scenario
-systems cannot declare services.
+## Builder wiring
+
+`goe/scenario/atom_builder.py` builds atom components at export with the
+construction crew's Architect and Developer. The atom's consumed variables are
+pinned as entity config, so the component embeds the scenario's exact values.
+The Attacker agent is not used. The package records the artifact and deploy
+script, so replay redeploys the recorded component and makes no model calls.
+The builder is injectable; fast tests use a stand-in and never call a model.
+
+Atom components declare `runtime`: `system` for OS-level atoms, or a web runtime
+for atoms in `atoms/web_vulnerabilities/`. A web component's port must match its
+runtime template (flask 5000, express 3000, apache_php 80) and be declared on its
+system. Readiness is `nc -z` on that port for web components and only a
+successful setup script for system components.
+
+## What is still missing
+
+1. **Acquisition procedures for `atom_acquire`.** Nothing generates or runs the
+   attacker-side steps yet, so atom-backed scenarios compile and export but
+   cannot be executed. This is attacker-side work and was deliberately left out.
+2. **A live builder run.** `build_with_crew` has only been exercised with mocks.
+   It needs AWS credentials for Bedrock, then a Docker check that a built
+   component deploys and is ready.
+3. **Root-execution evidence for atoms.** The cron template's proof protocol
+   (fresh nonce, root-owned directory) is template-specific. Atoms that yield root
+   need an equivalent evidence location (pilot gap 4).
+4. **The other 32 atoms** have no contract yet.
+
+Service recipes are handled: an atom's `requires_service`/`requires_service_by`
+recipes are rendered for the system's distro and run before the component
+itself, and the builder is told not to install them.
