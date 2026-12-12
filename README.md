@@ -96,6 +96,7 @@ Exporting builds such components with the construction crew's Architect and
 Developer, which makes Bedrock calls; replay reuses the recorded build.
 
 ```bash
+goe scenario atoms     # which atoms have a contract, what each yields and needs
 goe scenario validate tests/fixtures/scenarios/atom_sqli_ssh_sudo.yaml
 ```
 
