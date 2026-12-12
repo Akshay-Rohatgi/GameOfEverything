@@ -25,7 +25,22 @@ Already useful for the loot model:
   (`_derive_capability`), but by keyword matching on prose. Declared loot metadata
   would replace that heuristic.
 - Frontmatter is read with `yaml.safe_load` and `.get`, so extra optional keys
-  look safe for `atoms.py` and `_atom_catalog.py`. Other consumers are unchecked.
+  are ignored by every parser (see the consumer audit below).
+
+## Consumer audit: adding a `loot:` frontmatter key
+
+| Consumer | How it uses atoms | Effect of a new `loot:` key |
+|---|---|---|
+| `construction_crew/atoms.py` (`_frontmatter`, `required_services`) | `safe_load` plus `.get` | None. |
+| `planner/_atom_catalog.py` | `safe_load` plus `.get` | None. |
+| `planner/_context.py` (`atom_list`) | `safe_load` plus `.get`, web atoms only | None. Would crash on an empty frontmatter block (`fm` is `None`), an existing issue. |
+| `construction_crew/developer.py`, `attacker.py` | Named body sections only | None. |
+| `construction_crew/architect.py` | Whole atom file, frontmatter included, in the LLM prompt | Would add the key to the prompt. Guarded: it now uses `load_atom_for_prompt`, which strips the `loot:` block and is byte-identical when there is none. |
+| `packaging/packager.py`, `retry/diagnostician.py`, `retry/probes.py`, `eval/`, `chain_attacker.py` | Atom IDs only | None, provided IDs stay stable: `probes.py` matches ID substrings and `eval/golden.py` matches atom sets. |
+
+Rules for conversion: keep all loot-model fields under the one `loot:` key,
+leave existing keys untouched, never rename atoms, and never leave an empty
+frontmatter block.
 
 ## Groups by what the attacker obtains
 

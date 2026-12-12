@@ -95,6 +95,44 @@ def load_atom(atom_id: str) -> str:
     return f"(atom {atom_id!r} not found)"
 
 
+LOOT_METADATA_KEY = "loot"
+
+
+def strip_loot_metadata(markdown: str) -> str:
+    """Remove the top-level ``loot:`` frontmatter block from atom markdown.
+
+    The loot-graph scenario model keeps its contract (owned resources, loot,
+    acquisition hints) under a single ``loot:`` key. The entity-graph builders
+    don't use it, so it is removed before an atom is placed in their prompts.
+    Text without that key is returned unchanged, byte for byte, so existing
+    prompts are unaffected.
+    """
+    if not markdown.startswith("---"):
+        return markdown
+    parts = markdown.split("---", 2)
+    if len(parts) < 3:
+        return markdown
+    lines = parts[1].split("\n")
+    kept, skipping = [], False
+    for line in lines:
+        if line.startswith(f"{LOOT_METADATA_KEY}:"):
+            skipping = True
+            continue
+        # A block ends at the next top-level (non-indented, non-blank) line.
+        if skipping and line and not line[0].isspace():
+            skipping = False
+        if not skipping:
+            kept.append(line)
+    if len(kept) == len(lines):
+        return markdown
+    return "---".join([parts[0], "\n".join(kept), parts[2]])
+
+
+def load_atom_for_prompt(atom_id: str) -> str:
+    """Atom markdown for builder prompts, without loot-model metadata."""
+    return strip_loot_metadata(load_atom(atom_id))
+
+
 def extract_section(markdown: str, heading: str) -> str:
     """Extract content between a heading and the next heading (or EOF).
 

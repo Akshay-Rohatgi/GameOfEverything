@@ -182,3 +182,40 @@ class TestResolveRequiredServices:
         # A welded atom returns its static service regardless of config.
         assert resolve_required_services("postgres_rce", {"db_type": "mysql"}) == ["postgres"]
         assert resolve_required_services("postgres_rce", None) == ["postgres"]
+
+
+# -- loot-model metadata stays out of builder prompts --
+
+def test_strip_loot_metadata_leaves_atoms_without_it_byte_identical():
+    from pathlib import Path
+
+    from goe.construction_crew.atoms import load_atom_for_prompt, strip_loot_metadata
+
+    assert strip_loot_metadata(SAMPLE_ATOM) == SAMPLE_ATOM
+    for path in (Path(__file__).parent.parent / "atoms").rglob("*.md"):
+        assert load_atom_for_prompt(path.stem) == load_atom(path.stem), path.name
+
+
+def test_strip_loot_metadata_removes_only_the_loot_block():
+    import yaml
+
+    from goe.construction_crew.atoms import strip_loot_metadata
+
+    atom = SAMPLE_ATOM.replace(
+        "description: Test atom for unit testing\n",
+        "description: Test atom for unit testing\n"
+        "loot:\n  yields:\n    - format: credentials\n      scope: {principal: callie}\n"
+        "required_vars: [username]\n",
+    )
+    stripped = strip_loot_metadata(atom)
+    front = yaml.safe_load(stripped.split("---", 2)[1])
+    assert front == {"id": "test_atom", "description": "Test atom for unit testing",
+                     "required_vars": ["username"]}
+    assert stripped.split("---", 2)[2] == SAMPLE_ATOM.split("---", 2)[2]
+    assert "loot" not in stripped
+
+
+def test_extract_sections_still_work_with_loot_metadata():
+    atom = SAMPLE_ATOM.replace("description: Test atom for unit testing\n",
+                               "description: Test atom for unit testing\nloot:\n  yields: []\n")
+    assert "string concatenation" in extract_section(atom, "Logic Requirements")
