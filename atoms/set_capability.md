@@ -11,6 +11,7 @@ loot:
       kind: capability
       formats: [root_execution]
       source: binary
+      when: {capability: [cap_setuid+ep]}
       scope: principal
       principal: root
       requires:

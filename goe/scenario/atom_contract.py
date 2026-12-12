@@ -64,6 +64,10 @@ class LootYield(Named, _Scoped):
     formats: list[LootFormat] = Field(min_length=1)
     source: str = Field(description="Owned resource role the loot comes from")
     requires: list[LootPrerequisite] = Field(default_factory=list)
+    # Consumed variable -> the literal values for which this yield is real.
+    # Example: sudo only reaches root when allowed_command is ALL. A scenario
+    # binding any other value, or a non-literal value, cannot claim the yield.
+    when: dict[str, list[str]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def formats_match_kind(self):
@@ -76,6 +80,8 @@ class LootYield(Named, _Scoped):
         # Same rule as the compiler: root execution is scoped to root.
         if "root_execution" in self.formats and self.principal != "root":
             raise ValueError("root_execution loot must be scoped to principal root")
+        if any(not values for values in self.when.values()):
+            raise ValueError("when conditions need at least one allowed value")
         return self
 
 
@@ -104,6 +110,8 @@ class AtomLootContract(StrictModel):
         if set(self.inputs) - set(self.consumes):
             raise ValueError("contract inputs must also be consumed")
         for item in self.yields:
+            if set(item.when) - set(self.consumes):
+                raise ValueError(f"when conditions must name consumed variables: {item.id}")
             for scoped in (item, *item.requires):
                 if scoped.principal_from is not None and scoped.principal_from not in self.consumes:
                     raise ValueError(f"principal_from is not a consumed variable: "

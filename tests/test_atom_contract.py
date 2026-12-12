@@ -197,7 +197,9 @@ def minimal_scenario(atom_id):
     web = _is_web_atom(atom_id)
     objects = [{"id": f"{role}_obj", "kind": kind, "scope": {"system": "box"}}
                for role, kind in contract.owns.items()]
-    values = [{"id": f"v_{var}", "kind": "literal", "value": "callie" if var == "username" else "x"}
+    allowed = {var: options[0] for y in contract.yields for var, options in y.when.items()}
+    values = [{"id": f"v_{var}", "kind": "literal",
+               "value": allowed.get(var, "callie" if var == "username" else "x")}
               for var in contract.consumes]
     component = {"id": "target", "template": "atom", "atom": atom_id, "system": "box",
                  "owns": {role: f"{role}_obj" for role in contract.owns},
@@ -238,3 +240,21 @@ def test_every_converted_atom_compiles_in_a_minimal_scenario(atom_id):
 
     result = compile_scenario(ScenarioSpec.model_validate(minimal_scenario(atom_id)))
     assert all(f"got_{y.id}" in result.reachable_loot for y in atom_loot_contract(atom_id).yields)
+
+
+# -- conditional yields --
+
+def test_conditional_yields_are_declared():
+    [sudo] = atom_loot_contract("sudoers_no_passwd").yields
+    assert sudo.when == {"allowed_command": ["ALL"]}
+    [cap] = atom_loot_contract("set_capability").yields
+    assert cap.when == {"capability": ["cap_setuid+ep"]}
+
+
+@pytest.mark.parametrize("when, message", [
+    ({"username": []}, "at least one allowed value"),
+    ({"not_consumed": ["x"]}, "must name consumed variables"),
+])
+def test_invalid_when_conditions(when, message):
+    with pytest.raises(ValidationError, match=message):
+        AtomLootContract.model_validate(contract(consumes=["username"], yields=[root_yield(when=when)]))

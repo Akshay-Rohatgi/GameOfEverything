@@ -15,6 +15,7 @@ loot:
       principal: root
       requires:
         - {format: ssh_access, scope: principal, principal_from: username}
+      when: {allowed_command: [ALL]}
 ---
 # Atom: Sudoers NOPASSWD
 A misconfigured sudoers rule allows a low-privilege user to run commands as root without knowing the root password—a classic and frequently exploited privilege escalation vector.

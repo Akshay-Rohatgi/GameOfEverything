@@ -267,3 +267,17 @@ def test_atoms_without_services_deploy_their_script_directly(data, tmp_path):
                                    atom_builder=FakeBuilder())
     sudo = next(c for c in components if c.component == "sudo")
     assert "services.sh" not in sudo.deploy_script
+
+
+# -- conditional yields --
+
+def test_sudo_yield_requires_an_unrestricted_command(data):
+    by_id(data["values"], "sudo_command")["value"] = "/usr/bin/id"
+    with pytest.raises(ValueError, match=r"needs allowed_command to be a literal in \['ALL'\]"):
+        compile_data(data)
+
+
+def test_sudo_yield_rejects_values_it_cannot_check(data):
+    by_id(data["components"], "sudo")["consumes"]["allowed_command"] = "account_password"
+    with pytest.raises(ValueError, match="needs allowed_command to be a literal"):
+        compile_data(data)

@@ -108,9 +108,12 @@ compiler rule.
    change what the planner pins in the existing flow, so this needs a decision:
    new `required_vars`, or contract-only inputs.
 3. **Yields can depend on variable values.** `sudoers_no_passwd` only reaches root
-   if `allowed_command` allows it (`ALL` or a shell-escaping binary). The contract
-   claims root unconditionally, so compile-time reachability can overclaim.
-   Docker verification would catch it at run time.
+   if `allowed_command` allows it. *Addressed:* a yield may declare `when:
+   {variable: [allowed literal values]}`, and the compiler rejects an
+   `atom_acquire` whose component binds anything else, including a non-literal
+   value it cannot check. `sudoers_no_passwd` requires `ALL` and
+   `set_capability` requires `cap_setuid+ep`. The lists are deliberately
+   conservative: other values may also work but aren't claimed.
 4. **Root proof has no declared location.** The hand-written `writable_cron`
    template also owns a root-only proof directory and the cron daemon. The atom
    owns neither, so the root-execution verifier's evidence location has to come
@@ -256,8 +259,8 @@ Not converted, by the missing piece:
 | Composition with another atom to reach root | `python_path_hijack` |
 | Nothing: these are primitives, not vulnerabilities | `create_user`, `install_package` |
 
-Conditional yields (pilot gap 3) also apply to `set_suid` and `set_capability`:
-root depends on which binary or capability is configured.
+`set_suid` still claims root unconditionally: whether it does depends on which
+binary is configured, and no `when` list is declared for it yet.
 
 Service recipes are handled: an atom's `requires_service`/`requires_service_by`
 recipes are rendered for the system's distro and run before the component

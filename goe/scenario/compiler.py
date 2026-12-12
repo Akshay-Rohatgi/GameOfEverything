@@ -328,6 +328,11 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             atom_yield = next((y for y in contracts[owner.id].yields if y.id == binding.atom_yield), None)
             if atom_yield is None:
                 raise ValueError(f"unknown atom yield {binding.atom_yield} for {owner.atom}")
+            for var, allowed in atom_yield.when.items():
+                bound = values[owner.consumes[var]]
+                if not isinstance(bound, LiteralValue) or bound.value not in allowed:
+                    raise ValueError(f"atom yield {atom_yield.id} needs {var} to be a literal in "
+                                     f"{allowed}: {action.id}")
             role = next(r for r, ref in owner.owns.items() if ref == obj.id)
             if role != atom_yield.source:
                 raise ValueError(f"atom yield {atom_yield.id} comes from role {atom_yield.source}, "
