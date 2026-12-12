@@ -6,8 +6,7 @@ attacker needs first. It does not say how to build the component or how to
 perform the acquisition: an LLM writes both from the atom's prose. The contract
 is what code checks against, so it is strict and validated here.
 
-This module only parses and validates contracts. Nothing in the scenario
-compiler consumes them yet.
+This module parses and validates contracts.
 """
 
 from __future__ import annotations
@@ -84,6 +83,10 @@ class AtomLootContract(StrictModel):
     version: Literal[1]
     owns: dict[str, ObjectKind] = Field(min_length=1)
     consumes: list[str] = Field(default_factory=list)
+    # Variables only the loot model uses, so they are not atom required_vars
+    # (which the existing planner pins). Each must also be listed in consumes.
+    # Example: the credentials a web atom stores, so a leak matches an account.
+    inputs: list[str] = Field(default_factory=list)
     yields: list[LootYield] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -96,6 +99,10 @@ class AtomLootContract(StrictModel):
                 raise ValueError(f"yield {item.id} source is not an owned role: {item.source}")
         if len(set(self.consumes)) != len(self.consumes):
             raise ValueError("duplicate consumed variables")
+        if len(set(self.inputs)) != len(self.inputs):
+            raise ValueError("duplicate contract inputs")
+        if set(self.inputs) - set(self.consumes):
+            raise ValueError("contract inputs must also be consumed")
         for item in self.yields:
             for scoped in (item, *item.requires):
                 if scoped.principal_from is not None and scoped.principal_from not in self.consumes:
@@ -117,7 +124,12 @@ def atom_loot_contract(atom_id: str) -> AtomLootContract | None:
     if LOOT_METADATA_KEY not in frontmatter:
         return None
     contract = AtomLootContract.model_validate(frontmatter[LOOT_METADATA_KEY])
-    missing = set(contract.consumes) - _required_vars(frontmatter)
+    required = _required_vars(frontmatter)
+    missing = set(contract.consumes) - required - set(contract.inputs)
     if missing:
-        raise ValueError(f"{atom_id}: consumed variables are not required_vars: {sorted(missing)}")
+        raise ValueError(f"{atom_id}: consumed variables are neither required_vars nor "
+                         f"contract inputs: {sorted(missing)}")
+    clashing = set(contract.inputs) & required
+    if clashing:
+        raise ValueError(f"{atom_id}: contract inputs duplicate required_vars: {sorted(clashing)}")
     return contract

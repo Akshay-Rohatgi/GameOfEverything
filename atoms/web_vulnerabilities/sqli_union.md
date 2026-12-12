@@ -6,7 +6,8 @@ required_vars: []
 loot:
   version: 1
   owns: {app: service}
-  consumes: []
+  consumes: [username, password]
+  inputs: [username, password]
   yields:
     - id: leaked_credentials
       kind: credential

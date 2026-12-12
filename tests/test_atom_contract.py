@@ -80,7 +80,7 @@ def test_consumed_variables_must_be_declared_required_vars(monkeypatch):
     monkeypatch.setattr(atoms, "_frontmatter", lambda atom_id: {
         "id": atom_id, "required_vars": ["file_path"],
         "loot": contract(consumes=["file_path", "file_content"])})
-    with pytest.raises(ValueError, match="not required_vars"):
+    with pytest.raises(ValueError, match="neither required_vars nor contract inputs"):
         atom_loot_contract("fake")
 
 
@@ -152,3 +152,28 @@ def test_principal_scoped_contract_parses():
 def test_invalid_principal_scoping_is_rejected(overrides, message):
     with pytest.raises(ValidationError, match=message):
         AtomLootContract.model_validate(contract(consumes=["username"], yields=[root_yield(**overrides)]))
+
+
+def test_contract_inputs_let_web_atoms_consume_values_without_required_vars():
+    result = atom_loot_contract("sqli_union")
+    assert result.inputs == ["username", "password"]
+    assert set(result.consumes) == {"username", "password"}
+
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"inputs": ["other"]}, "inputs must also be consumed"),
+    ({"consumes": ["a"], "inputs": ["a", "a"]}, "duplicate contract inputs"),
+])
+def test_invalid_contract_inputs(overrides, message):
+    with pytest.raises(ValidationError, match=message):
+        AtomLootContract.model_validate(contract(**overrides))
+
+
+def test_contract_inputs_cannot_shadow_required_vars(monkeypatch):
+    import goe.construction_crew.atoms as atoms
+
+    monkeypatch.setattr(atoms, "_frontmatter", lambda atom_id: {
+        "id": atom_id, "required_vars": ["file_path"],
+        "loot": contract(consumes=["file_path"], inputs=["file_path"])})
+    with pytest.raises(ValueError, match="duplicate required_vars"):
+        atom_loot_contract("fake")
