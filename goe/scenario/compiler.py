@@ -61,6 +61,28 @@ def _contract_principal(scoped, component, values) -> str | None:
     return value.value
 
 
+def _is_web_atom(atom_id: str) -> bool:
+    from goe.construction_crew.atoms import _ATOMS_DIR
+
+    return any(p.parent.name == "web_vulnerabilities" for p in _ATOMS_DIR.rglob(f"{atom_id}.md"))
+
+
+def _check_atom_runtime(component, system) -> None:
+    runtime = component.atom_runtime
+    if _is_web_atom(component.atom) != (runtime != "system"):
+        raise ValueError(f"atom {component.atom} needs a "
+                         f"{'web' if _is_web_atom(component.atom) else 'system'} runtime, "
+                         f"not {runtime}")
+    if runtime != "system":
+        from goe.runtimes.registry import get_registry
+
+        port = get_registry().get_template(runtime).get("port")
+        if component.port != port:
+            raise ValueError(f"{runtime} components serve on port {port}: {component.id}")
+        if port not in system.network.exposed_ports + system.network.internal_ports:
+            raise ValueError(f"atom component port must be declared on its system: {component.id}")
+
+
 def load_scenario(path: str | Path) -> ScenarioSpec:
     return ScenarioSpec.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
@@ -168,6 +190,7 @@ def compile_scenario(spec: ScenarioSpec) -> CompiledScenario:
             # Roles and consumed variables come from the atom's loot contract.
             contract = contracts[component.id] = _atom_contract(component.atom)
             roles, inputs = dict(contract.owns), set(contract.consumes)
+            _check_atom_runtime(component, system)
         elif component.template not in COMPONENTS:
             raise ValueError(f"unsupported template: {component.template}")
         else:

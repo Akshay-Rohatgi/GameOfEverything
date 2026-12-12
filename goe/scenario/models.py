@@ -72,12 +72,21 @@ class ComponentSpec(Named):
     # With template "atom": the atom whose loot contract defines this
     # component's owned roles and consumed variables.
     atom: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
+    # With template "atom": the runtime the LLM builder targets. "system" for
+    # OS-level atoms; a web runtime for web-vulnerability atoms.
+    runtime: Literal["system", "flask", "express", "apache_php"] | None = None
 
     @model_validator(mode="after")
     def atom_only_for_atom_template(self):
         if (self.template == "atom") != (self.atom is not None):
             raise ValueError("atom is required for, and only allowed with, template atom")
+        if self.runtime is not None and self.template != "atom":
+            raise ValueError("runtime is only allowed with template atom")
         return self
+
+    @property
+    def atom_runtime(self) -> str:
+        return self.runtime or "system"
 
 
 class LootSpec(Named):

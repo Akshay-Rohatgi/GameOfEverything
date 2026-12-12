@@ -21,10 +21,11 @@ def _json(path: Path, value) -> None:
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def export_package(spec: ScenarioSpec, output: str | Path) -> tuple[Path, list[ComponentArtifact]]:
+def export_package(spec: ScenarioSpec, output: str | Path,
+                   atom_builder: Callable | None = None) -> tuple[Path, list[ComponentArtifact]]:
     compiled = compile_scenario(spec)
     plan = resolve_inputs(spec, compiled.build_plan)
-    components = build_components(spec, plan)
+    components = build_components(spec, plan, atom_builder=atom_builder)
     output = Path(output)
     if output.exists() and any(output.iterdir()):
         raise ValueError("scenario output directory must be empty")
@@ -46,9 +47,14 @@ def export_package(spec: ScenarioSpec, output: str | Path) -> tuple[Path, list[C
     actions_dir.mkdir()
     for action in program.actions:
         procedure = procedure_template(action, program)
-        data = (procedure.model_dump(mode="json") if procedure else
-                {"local_transform": action.implementation.mechanism,
-                 "inputs": action.implementation.inputs})
+        if procedure is not None:
+            data = procedure.model_dump(mode="json")
+        elif action.implementation.mechanism == "atom_acquire":
+            data = {"atom_acquire": action.implementation.atom_yield,
+                    "resource": action.implementation.resource, "procedure": None}
+        else:
+            data = {"local_transform": action.implementation.mechanism,
+                    "inputs": action.implementation.inputs}
         (actions_dir / f"{action.id}.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
     (output / "README.md").write_text(
         f"# Scenario {spec.id}\n\n"
@@ -159,9 +165,10 @@ def deploy_and_execute(spec: ScenarioSpec, components: list[ComponentArtifact], 
     return report
 
 
-def run_scenario(spec_path: str | Path, output: str | Path, **kwargs) -> ExecutionReport:
+def run_scenario(spec_path: str | Path, output: str | Path,
+                 atom_builder: Callable | None = None, **kwargs) -> ExecutionReport:
     spec = load_scenario(spec_path)
-    output, components = export_package(spec, output)
+    output, components = export_package(spec, output, atom_builder=atom_builder)
     return deploy_and_execute(spec, components, output, **kwargs)
 
 

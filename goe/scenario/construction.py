@@ -8,6 +8,7 @@ import json
 import secrets
 import shlex
 import string
+from typing import Callable
 
 from goe.models.artifacts import BuildArtifact
 from goe.models.system import ServiceSpec
@@ -63,7 +64,10 @@ def _render_script(artifact: BuildArtifact) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_components(spec: ScenarioSpec, plan: BuildPlan) -> list[ComponentArtifact]:
+def build_components(spec: ScenarioSpec, plan: BuildPlan,
+                     atom_builder: Callable | None = None) -> list[ComponentArtifact]:
+    """Render every component. ``atom_builder(spec, component, inputs)`` builds
+    atom-backed components (default: the LLM construction crew)."""
     from goe.distros import get_profile
     from goe.runtimes.registry import get_registry as runtimes
     from goe.services.registry import get_registry as services
@@ -181,10 +185,13 @@ def build_components(spec: ScenarioSpec, plan: BuildPlan) -> list[ComponentArtif
                 f" && test ! -e {ROOT_PROOF_PATH}"
             )
         elif component.template == "atom":
-            # Atom-backed components are built by the LLM construction crew
-            # and recorded in the package; that builder is not wired in yet.
-            raise ValueError(f"atom-backed component {component.id} ({component.atom}) "
-                             "needs the LLM builder, which is not wired into scenarios yet")
+            # Built by the LLM construction crew once, at export; the package
+            # records the result so replay needs no model calls.
+            from goe.scenario.atom_builder import build_with_crew, component_artifact
+
+            artifact = (atom_builder or build_with_crew)(spec, component, inputs)
+            result.append(component_artifact(spec, component, artifact))
+            continue
         else:
             raise ValueError(f"unsupported template: {component.template}")
         result.append(ComponentArtifact(component=component.id, system=component.system,

@@ -37,11 +37,103 @@ def test_atom_chain_compiles_and_reaches_root(data):
     assert "action: escalate_via_sudo" in result.progression_mermaid
 
 
-def test_atom_components_cannot_be_built_until_the_llm_builder_is_wired(data):
+class FakeBuilder:
+    """Stands in for the LLM crew: records calls, returns a fixed artifact."""
+
+    def __init__(self, port=5000):
+        self.calls = []
+        self.port = port
+
+    def __call__(self, spec, component, inputs):
+        from goe.models.artifacts import BuildArtifact
+
+        self.calls.append((component.id, component.atom, dict(inputs)))
+        if component.atom_runtime == "system":
+            return BuildArtifact(source_files={"setup.sh": f"#!/bin/bash\necho {component.id}\n"},
+                                 primary_source="setup.sh", app_dir=f"/opt/{component.id}")
+        return BuildArtifact(source_files={"app.py": "print('app')\n"}, primary_source="app.py",
+                             port=self.port, app_dir=f"/opt/{component.id}")
+
+
+def test_export_builds_atom_components_once_and_replay_reuses_them(data, tmp_path):
+    from unittest.mock import patch
+
+    from goe.scenario.package import export_package, load_package
+
     spec = ScenarioSpec.model_validate(data)
-    plan = resolve_inputs(spec, compile_scenario(spec).build_plan)
-    with pytest.raises(ValueError, match="needs the LLM builder"):
-        build_components(spec, plan)
+    builder = FakeBuilder()
+    with patch("goe.bedrock.call", side_effect=AssertionError("model call")):
+        output, components = export_package(spec, tmp_path / "pkg", atom_builder=builder)
+        assert sorted(c[0] for c in builder.calls) == ["shop", "sudo"]
+        shop_inputs = next(c[2] for c in builder.calls if c[0] == "shop")
+        assert set(shop_inputs) == {"username", "password"}
+        assert shop_inputs["username"] == "callie" and len(shop_inputs["password"]) == 16
+        by_component = {c.component: c for c in components}
+        assert by_component["sudo"].deploy_script == "#!/bin/bash\necho sudo\n"
+        assert "app.py" in by_component["shop"].deploy_script  # rendered by the flask runtime
+        assert by_component["shop"].readiness_command == "nc -z localhost 5000"
+        assert (output / "components/shop/deploy.sh").exists()
+        action = yaml.safe_load((output / "actions/dump_users.yaml").read_text())
+        assert action == {"atom_acquire": "leaked_credentials", "resource": "web_app", "procedure": None}
+
+        # Replay reads the recorded artifacts; the builder is never called again.
+        calls = len(builder.calls)
+        _, replayed = load_package(output)
+        assert len(builder.calls) == calls
+        assert {c.component: c.deploy_script for c in replayed} == {
+            c.component: c.deploy_script for c in components}
+
+
+def test_built_artifact_must_serve_the_declared_port(data, tmp_path):
+    from goe.scenario.package import export_package
+
+    with pytest.raises(ValueError, match="serves port 8080, scenario declares 5000"):
+        export_package(ScenarioSpec.model_validate(data), tmp_path / "pkg",
+                       atom_builder=FakeBuilder(port=8080))
+
+
+def test_default_builder_runs_architect_and_developer_but_not_the_attacker(data, monkeypatch):
+    from goe.construction_crew import architect, attacker, developer
+    from goe.models.artifacts import BuildArtifact
+    from goe.scenario.atom_builder import build_with_crew
+
+    seen = {}
+    monkeypatch.setattr(architect, "plan", lambda entity, edges, system_context=None:
+                        seen.setdefault("plan", (entity, system_context)) and "PLAN")
+    def develop(entity, plan, edges, system_context=None, **kwargs):
+        seen["develop"] = (entity, plan)
+        return BuildArtifact(source_files={"app.py": ""}, primary_source="app.py", port=5000), {}
+    monkeypatch.setattr(developer, "develop", develop)
+    monkeypatch.setattr(attacker, "attack", lambda *a, **k: pytest.fail("attacker must not run"))
+
+    spec = ScenarioSpec.model_validate(data)
+    shop = next(c for c in spec.components if c.id == "shop")
+    artifact = build_with_crew(spec, shop, {"username": "callie", "password": "p4ss"})
+    assert artifact.port == 5000
+    entity, context = seen["plan"]
+    assert entity.atoms == ["sqli_union"] and entity.runtime.value == "flask"
+    assert entity.config == {"password": "p4ss", "username": "callie"}
+    assert "`shop`, built from atom `sqli_union`" in context
+    assert seen["develop"][1] == "PLAN"
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (lambda d: by_id(d["components"], "shop").update(runtime="system"), "needs a web runtime"),
+    (lambda d: by_id(d["components"], "sudo").update(runtime="flask"), "needs a system runtime"),
+    (lambda d: by_id(d["components"], "shop").update(runtime="express"), "express components serve on port 3000"),
+    (lambda d: (by_id(d["components"], "shop").update(runtime="express", port=3000)),
+     "port must be declared on its system"),
+])
+def test_atom_runtime_and_port_are_checked(data, mutate, message):
+    mutate(data)
+    with pytest.raises(ValueError, match=message):
+        compile_data(data)
+
+
+def test_runtime_requires_atom_template(data):
+    by_id(data["components"], "ssh")["runtime"] = "flask"
+    with pytest.raises(ValidationError, match="runtime is only allowed with template atom"):
+        ScenarioSpec.model_validate(data)
 
 
 def test_actor_projection_holds_no_generated_password(data):

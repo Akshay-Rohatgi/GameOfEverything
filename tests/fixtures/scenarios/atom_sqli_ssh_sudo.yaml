@@ -1,5 +1,6 @@
-# Compile-only fixture: atom-backed components declared through loot contracts.
-# Building it needs the LLM builder, which is not wired into scenarios yet.
+# Atom-backed components declared through loot contracts. Exporting builds the
+# atom components with the LLM construction crew (tests substitute a builder).
+# atom_acquire actions have no acquisition procedure yet, so it cannot run.
 version: 1
 id: atom_sqli_ssh_sudo
 systems:
@@ -37,6 +38,7 @@ components:
   - id: shop
     template: atom
     atom: sqli_union
+    runtime: flask
     system: office
     owns: {app: web_app}
     consumes: {username: account_username, password: account_password}
