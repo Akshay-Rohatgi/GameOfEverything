@@ -82,3 +82,24 @@ inputs, component artifacts and scripts, Mermaid graphs, action procedures, and
 an execution report with objective evidence. Replay uses recorded values and
 starts with fresh actor state. Existing `goe run`, `goe test`, and AWS packages
 keep their existing workflows; scenario packages use `goe scenario test`.
+
+Other fixtures in `tests/fixtures/scenarios/` add a second, independently
+deployed credential route (`staff_policy_or_credential.yaml`) and writable-cron
+escalation to root (`staff_policy_ssh_root.yaml`).
+
+### Atom-backed components (partial)
+
+A scenario component can use `template: atom` to reference an atom from `atoms/`
+that declares a `loot:` contract in its frontmatter (17 of 37 do). The compiler
+checks the component and its `atom_acquire` actions against that contract.
+Exporting builds such components with the construction crew's Architect and
+Developer, which makes Bedrock calls; replay reuses the recorded build.
+
+```bash
+goe scenario validate tests/fixtures/scenarios/atom_sqli_ssh_sudo.yaml
+```
+
+Atom-backed scenarios validate and export, but cannot run yet: `atom_acquire`
+actions have no acquisition procedure. See the
+[atom conversion survey](docs/architecture/atom_conversion_survey.md) and the
+[scenario architecture](docs/architecture/scenario_architecture.md).
