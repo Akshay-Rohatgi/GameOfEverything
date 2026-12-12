@@ -1,0 +1,38 @@
+flowchart TD
+  initial["Initial inventory"]
+  l0(["loot: password_rule_knowledge"])
+  l1(["loot: staff_records_artifact"])
+  l2(["loot: password_candidates"])
+  l3(["loot: callie_ssh_access"])
+  l4(["loot: office_root_execution"])
+  a0["action: read_policy"]
+  g0{"No prerequisites"}
+  g0 --> a0
+  a0 --> l0
+  a1["action: download_staff"]
+  g1{"No prerequisites"}
+  g1 --> a1
+  a1 --> l1
+  a2["action: derive_passwords"]
+  g2{"AND"}
+  l0 --> g2
+  l1 --> g2
+  g2 --> a2
+  a2 --> l2
+  a3["action: fetch_leaked_credentials"]
+  g3{"No prerequisites"}
+  g3 --> a3
+  a3 --> l2
+  a4["action: authenticate_callie"]
+  l2 --> a4
+  a4 --> l3
+  a5["action: escalate_via_cron"]
+  g4{"AND"}
+  l3 --> g4
+  l2 --> g4
+  g4 --> a5
+  a5 --> l4
+  o0[["objective: access_as_callie"]]
+  l3 --> o0
+  o1[["objective: execute_as_root"]]
+  l4 --> o1

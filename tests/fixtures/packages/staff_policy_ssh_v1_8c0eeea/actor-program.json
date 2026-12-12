@@ -1,0 +1,172 @@
+{
+  "systems": [
+    {
+      "id": "office",
+      "host": "office",
+      "ports": [
+        5000,
+        22
+      ]
+    }
+  ],
+  "endpoints": {
+    "policy_document": "http://office:5000/policy",
+    "staff_directory": "http://office:5000/directory"
+  },
+  "loot": [
+    {
+      "id": "password_rule_knowledge",
+      "kind": "knowledge",
+      "identity": "office_password_rule",
+      "scope": {
+        "system": "office",
+        "principal": null
+      },
+      "format": "rule"
+    },
+    {
+      "id": "staff_records_artifact",
+      "kind": "artifact",
+      "identity": "office_staff_records",
+      "scope": {
+        "system": "office",
+        "principal": null
+      },
+      "format": "staff"
+    },
+    {
+      "id": "password_candidates",
+      "kind": "credential",
+      "identity": "office_password_candidates",
+      "scope": {
+        "system": "office",
+        "principal": null
+      },
+      "format": "credentials"
+    },
+    {
+      "id": "callie_ssh_access",
+      "kind": "capability",
+      "identity": "ssh_access",
+      "scope": {
+        "system": "office",
+        "principal": "callie"
+      },
+      "format": "ssh_access"
+    }
+  ],
+  "actions": [
+    {
+      "id": "read_policy",
+      "requires": {
+        "loot": null,
+        "all": [],
+        "any": null
+      },
+      "implementation": {
+        "mechanism": "read_policy",
+        "system": "office",
+        "resource": "policy_document",
+        "inputs": {},
+        "principal": null
+      },
+      "rewards": [
+        {
+          "loot": "password_rule_knowledge",
+          "capture": "rule"
+        }
+      ]
+    },
+    {
+      "id": "download_staff",
+      "requires": {
+        "loot": null,
+        "all": [],
+        "any": null
+      },
+      "implementation": {
+        "mechanism": "download_staff",
+        "system": "office",
+        "resource": "staff_directory",
+        "inputs": {},
+        "principal": null
+      },
+      "rewards": [
+        {
+          "loot": "staff_records_artifact",
+          "capture": "staff"
+        }
+      ]
+    },
+    {
+      "id": "derive_passwords",
+      "requires": {
+        "loot": null,
+        "all": [
+          {
+            "loot": "password_rule_knowledge",
+            "all": null,
+            "any": null
+          },
+          {
+            "loot": "staff_records_artifact",
+            "all": null,
+            "any": null
+          }
+        ],
+        "any": null
+      },
+      "implementation": {
+        "mechanism": "format_passwords",
+        "system": "office",
+        "resource": null,
+        "inputs": {
+          "rule": "password_rule_knowledge",
+          "staff": "staff_records_artifact"
+        },
+        "principal": null
+      },
+      "rewards": [
+        {
+          "loot": "password_candidates",
+          "capture": "candidates"
+        }
+      ]
+    },
+    {
+      "id": "authenticate_callie",
+      "requires": {
+        "loot": "password_candidates",
+        "all": null,
+        "any": null
+      },
+      "implementation": {
+        "mechanism": "ssh_authenticate",
+        "system": "office",
+        "resource": "ssh_service",
+        "inputs": {
+          "credentials": "password_candidates"
+        },
+        "principal": "callie"
+      },
+      "rewards": [
+        {
+          "loot": "callie_ssh_access",
+          "capture": "access"
+        }
+      ]
+    }
+  ],
+  "initial_inventory": [],
+  "objectives": [
+    {
+      "id": "access_as_callie",
+      "requires": {
+        "loot": "callie_ssh_access",
+        "all": null,
+        "any": null
+      },
+      "required": true
+    }
+  ]
+}

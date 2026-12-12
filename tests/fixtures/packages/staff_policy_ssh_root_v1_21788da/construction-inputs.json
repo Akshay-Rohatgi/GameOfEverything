@@ -1,0 +1,60 @@
+{
+  "value_order": [
+    "account_username",
+    "password_rule",
+    "staff_records",
+    "account_password"
+  ],
+  "tasks": [
+    {
+      "component": "account",
+      "dependencies": []
+    },
+    {
+      "component": "leaked_credentials",
+      "dependencies": []
+    },
+    {
+      "component": "portal",
+      "dependencies": []
+    },
+    {
+      "component": "maintenance_cron",
+      "dependencies": [
+        "account"
+      ]
+    },
+    {
+      "component": "ssh",
+      "dependencies": [
+        "account"
+      ]
+    }
+  ],
+  "resolved_inputs": {
+    "account_username": "callie",
+    "password_rule": {
+      "format": "{first_name}.{last_name}{suffix}",
+      "parameters": {
+        "suffix": "!2026"
+      }
+    },
+    "staff_records": [
+      {
+        "username": "callie",
+        "attributes": {
+          "first_name": "Callie",
+          "last_name": "Rivera"
+        }
+      },
+      {
+        "username": "jamie",
+        "attributes": {
+          "first_name": "Jamie",
+          "last_name": "Chen"
+        }
+      }
+    ],
+    "account_password": "Callie.Rivera!2026"
+  }
+}

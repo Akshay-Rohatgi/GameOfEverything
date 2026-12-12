@@ -1,0 +1,1 @@
+pgrep -x cron >/dev/null && grep -Fxq '* * * * * root /bin/sh /usr/local/bin/goe-maintenance.sh' /etc/cron.d/goe-maintenance && test "$(stat -c '%U %a' /usr/local/bin/goe-maintenance.sh)" = 'callie 755' && test "$(stat -c '%u %a' /etc/cron.d/goe-maintenance)" = '0 644' && test "$(stat -c '%u %a' /var/lib/goe-root-proof)" = '0 755' && test ! -e /var/lib/goe-root-proof/proof
