@@ -62,6 +62,8 @@ earlier code still load (`tests/test_scenario_compat.py`).
 
 ## Tests
 
+Commands, prerequisites and troubleshooting: [testing the loot-graph scenario model](../scenario_testing.md).
+
 | Suite | Scope |
 |---|---|
 | `test_scenario.py`, `test_scenario_atoms.py`, `test_atom_contract.py`, `test_scenario_evidence.py`, `test_scenario_compat.py`, `test_scenario_root.py` | Fast: simulated environment or stand-in builder, no Docker, no models. |

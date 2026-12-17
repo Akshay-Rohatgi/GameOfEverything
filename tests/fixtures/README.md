@@ -10,8 +10,12 @@ This directory contains entity fixtures for testing the GoE v2 build pipeline. E
 fixtures/
 ├── entities/          # Entity YAML files (web app vulnerabilities)
 ├── golden_plans/      # Golden plans for planning eval
+├── scenarios/         # Loot-graph scenario specs (goe scenario validate/run)
+├── packages/          # Version-1 scenario packages kept for compatibility tests
 └── FIXTURE_MATRIX.md  # Coverage matrix and gap analysis
 ```
+
+Scenario specs and packages are covered in [testing the loot-graph scenario model](../../docs/scenario_testing.md).
 
 ## Using Fixtures
 

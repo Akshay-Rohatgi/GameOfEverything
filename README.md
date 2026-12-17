@@ -114,3 +114,7 @@ Atom-backed scenarios validate and export, but cannot run yet: `atom_acquire`
 actions have no acquisition procedure. See the
 [atom conversion survey](docs/architecture/atom_conversion_survey.md) and the
 [scenario architecture](docs/architecture/scenario_architecture.md).
+
+To test the scenario model and the atom contracts (prerequisites, fast and Docker
+test commands, package contents, troubleshooting), see
+[testing the loot-graph scenario model](docs/scenario_testing.md).
